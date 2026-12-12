@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raginis}
       POSTGRES_DB: ${POSTGRES_DB:-raginis}
     volumes:
-      - raginis-pgdata:/var/lib/postgresql/data
+      - /media/storage/raginis/pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -22,7 +22,7 @@ services:
     #   - "5433:5432"
 
   raginis:
-    image: ghcr.io/lukasz-lobocki/raginis:${RAGINIS_TAG:-latest}
+    image: ghcr.io/lukasz-lobocki-medicover/raginis:${RAGINIS_TAG:-latest}
     # To build locally instead of pulling: docker compose build raginis
     build: .
     container_name: raginis
@@ -38,7 +38,7 @@ services:
 
   # One-shot ingestion job; run with: docker compose run --rm ingest [--source ...] [--full]
   ingest:
-    image: ghcr.io/lukasz-lobocki/raginis:${RAGINIS_TAG:-latest}
+    image: ghcr.io/lukasz-lobocki-medicover/raginis:${RAGINIS_TAG:-latest}
     build: .
     profiles: ["ingest"]
     env_file: .env
@@ -48,6 +48,3 @@ services:
     depends_on:
       db:
         condition: service_healthy
-
-volumes:
-  raginis-pgdata:
