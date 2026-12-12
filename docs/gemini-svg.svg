@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 492" width="100%" height="100%" style="background-color: #ffffff; font-family: system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7e22ce" />
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7" />
+    </marker>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  
+  <rect x="248" y="24" width="584" height="296" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4" />
+
+  
+  
+  <path d="M 192 78 L 216 78 Q 226 78 226 88 L 226 98 Q 226 108 236 108 L 284 108" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 192 162 L 216 162 Q 226 162 226 152 L 226 132 Q 226 122 236 122 L 284 122" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 464 114 L 612 114" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 688 154 L 688 228" fill="none" stroke="#0284c7" stroke-width="2" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)" />
+
+  
+  <path d="M 948 260 L 796 260" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 374 156 L 374 396" fill="none" stroke="#7e22ce" stroke-width="1.75" stroke-dasharray="4 3" marker-end="url(#arrow-purple)" />
+
+  
+  <path d="M 620 292 L 620 396" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 758 292 L 758 396" fill="none" stroke="#7e22ce" stroke-width="1.75" stroke-dasharray="4 3" marker-end="url(#arrow-purple)" />
+
+  
+  
+  <rect x="498" y="104" width="80" height="20" rx="4" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+  <text x="538" y="117.5" font-size="10.5" font-weight="500" fill="#475569" text-anchor="middle">write chunks</text>
+
+  
+  <rect x="645" y="181" width="86" height="20" rx="4" fill="#ffffff" stroke="#e0f2fe" stroke-width="1" />
+  <text x="688" y="194.5" font-size="10.5" font-weight="600" fill="#0284c7" text-anchor="middle">hybrid search</text>
+
+  
+  <rect x="838" y="250" width="68" height="20" rx="4" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+  <text x="872" y="263.5" font-size="10" font-weight="500" fill="#475569" text-anchor="middle">completions</text>
+
+  
+  <rect x="325" y="260" width="98" height="32" rx="4" fill="#ffffff" stroke="#f3e8ff" stroke-width="1" />
+  <text x="374" y="273" font-size="10" font-weight="600" fill="#7e22ce" text-anchor="middle">doc embeddings</text>
+  <text x="374" y="286" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#6b21a8" text-anchor="middle">embed-gemma</text>
+
+  
+  <rect x="569" y="328" width="102" height="32" rx="4" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+  <text x="620" y="341" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">chat completion</text>
+  <text x="620" y="354" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#334155" text-anchor="middle">Qwen3.8-Flash</text>
+
+  
+  <rect x="706" y="328" width="104" height="32" rx="4" fill="#ffffff" stroke="#f3e8ff" stroke-width="1" />
+  <text x="758" y="341" font-size="10" font-weight="600" fill="#7e22ce" text-anchor="middle">query embedding</text>
+  <text x="758" y="354" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#6b21a8" text-anchor="middle">embed-gemma</text>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="24" y="52" width="168" height="52" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+    <text x="108" y="75" font-size="12.5" font-weight="600" fill="#0f172a" text-anchor="middle">Nextcloud</text>
+    <text x="108" y="92" font-size="11" fill="#475569" text-anchor="middle">(WebDAV)</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="24" y="136" width="168" height="52" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+    <text x="108" y="159" font-size="12.5" font-weight="600" fill="#0f172a" text-anchor="middle">Paperless-ngx</text>
+    <text x="108" y="176" font-size="11" fill="#475569" text-anchor="middle">(API)</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="284" y="74" width="180" height="82" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+    <text x="374" y="99" font-size="13" font-weight="700" fill="#1e3a8a" text-anchor="middle">raginis-ingest</text>
+    <text x="374" y="119" font-size="11.5" fill="#1d4ed8" text-anchor="middle">docling chunks</text>
+    <text x="374" y="136" font-size="11.5" fill="#1d4ed8" text-anchor="middle">+ embeddings</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="612" y="74" width="152" height="80" rx="8" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5" />
+    <text x="688" y="108" font-size="13" font-weight="700" fill="#14532d" text-anchor="middle">PostgreSQL</text>
+    <text x="688" y="128" font-size="12.5" font-weight="600" fill="#15803d" text-anchor="middle">+ pgvector</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="580" y="228" width="216" height="64" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+    <text x="688" y="255" font-size="13" font-weight="700" fill="#1e3a8a" text-anchor="middle">raginis</text>
+    <text x="688" y="275" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#1d4ed8" text-anchor="middle">/v1/chat/completions</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="948" y="228" width="204" height="64" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+    <text x="1050" y="255" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">Open WebUI</text>
+    <text x="1050" y="275" font-size="10.5" fill="#475569" text-anchor="middle">(OpenAI-compatible connection)</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="332" y="396" width="460" height="68" rx="8" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5" />
+    <text x="562" y="422" font-size="12.5" font-weight="700" fill="#3b0764" text-anchor="middle">OpenAI-compatible server (dock.lan:4000)</text>
+    <text x="562" y="444" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#6b21a8" text-anchor="middle">embed-gemma:300m  ·  Qwen3.8-Flash</text>
+  </g>
+</svg>

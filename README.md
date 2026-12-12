@@ -5,17 +5,7 @@ keep in **Nextcloud** and **Paperless-ngx**, answered by your own OpenAI-compati
 used from **Open WebUI**. Built for a homelab: one container + PostgreSQL/pgvector, no cloud, no
 Hugging Face downloads, nothing fetched at run time.
 
-```
- Nextcloud (WebDAV) ─┐                     ┌──────────────┐
-                     ├─ raginis-ingest ───►│ PostgreSQL   │
- Paperless-ngx (API)─┘   docling chunks    │ + pgvector   │
-                         + embeddings      └──────┬───────┘
-                                                  │ hybrid search
- Open WebUI ──► raginis /v1/chat/completions ─────┤
-   (OpenAI-compatible connection)                 ▼
-                              OpenAI-compatible server (dock.lan:4000)
-                              embed-gemma:300m  ·  Qwen3.8-Flash
-```
+![image](docs/gemini-svg.svg)
 
 ## Features
 
