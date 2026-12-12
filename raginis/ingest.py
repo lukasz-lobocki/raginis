@@ -1,0 +1,155 @@
+"""Ingestion CLI: python -m raginis.ingest [--source all|nextcloud|paperless] [--full] [--no-prune]
+
+Incremental by design:
+  * unchanged `version` (etag / modified)      -> skipped, nothing fetched
+  * changed version but identical text hash   -> metadata refreshed, no re-embedding
+  * identical text already indexed elsewhere  -> recorded as duplicate_of, no chunks stored
+  * documents no longer listed by the source  -> pruned (unless --no-prune)
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import logging
+import sys
+import time
+from collections import Counter
+from datetime import UTC, datetime
+
+from raginis import db
+from raginis.config import settings
+from raginis.extract import ExtractionError, chunk_document, text_from_markdown, to_docling_document
+from raginis.llm import embed_sync, format_document
+from raginis.sources import Source, SourceItem
+
+log = logging.getLogger("raginis.ingest")
+
+
+def _make_source(name: str) -> Source:
+    if name == "nextcloud":
+        from raginis.sources.nextcloud import NextcloudSource
+
+        return NextcloudSource()
+    if name == "paperless":
+        from raginis.sources.paperless import PaperlessSource
+
+        return PaperlessSource()
+    raise ValueError(name)
+
+
+def index_item(conn, source: Source, item: SourceItem, started: datetime, full: bool) -> str:
+    existing = db.get_document(conn, item.source, item.source_id)
+    if existing and not full and existing.version == item.version and item.version:
+        db.touch_document(conn, existing.id, started)
+        conn.commit()
+        return "skipped"
+
+    payload = source.fetch(item)
+    if payload.text is not None:
+        doc = text_from_markdown(item.name, payload.text)
+    else:
+        doc = to_docling_document(item.name, payload.data or b"")
+    chunks = chunk_document(doc, title=item.title)
+    canonical = "\n".join(c.text for c in chunks)
+    sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    if existing and existing.content_sha256 == sha and not full:
+        # content identical (e.g. only renamed / touched) -> keep embeddings
+        db.upsert_document(
+            conn, source=item.source, source_id=item.source_id, title=item.title, uri=item.uri,
+            mime=item.mime, version=item.version, sha=sha, duplicate_of=existing.duplicate_of,
+            metadata=item.metadata, seen_at=started,
+        )
+        conn.commit()
+        return "skipped"
+
+    dup_of = db.find_by_sha(conn, sha, existing.id if existing else None)
+    doc_id = db.upsert_document(
+        conn, source=item.source, source_id=item.source_id, title=item.title, uri=item.uri,
+        mime=item.mime, version=item.version, sha=sha, duplicate_of=dup_of,
+        metadata=item.metadata, seen_at=started,
+    )
+    if dup_of is not None:
+        conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
+        conn.commit()
+        log.info("duplicate of #%d: %s", dup_of, item.source_id)
+        return "indexed"
+
+    if not chunks:
+        conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
+        conn.commit()
+        log.warning("no text extracted: %s", item.source_id)
+        return "indexed"
+
+    embeddings = embed_sync(format_document(c.embed_text, item.title) for c in chunks)
+    db.replace_chunks(conn, doc_id, [(c.ord, c.heading, c.text) for c in chunks], embeddings)
+    conn.commit()
+    log.info("indexed %s (%d chunks)", item.source_id, len(chunks))
+    return "indexed"
+
+
+def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
+    stats: Counter = Counter()
+    started = datetime.now(UTC)
+    run_id = db.start_run(conn, name)
+    error: str | None = None
+    source = _make_source(name)
+    try:
+        for item in source.list():
+            stats["seen"] += 1
+            try:
+                stats[index_item(conn, source, item, started, full)] += 1
+            except ExtractionError as e:
+                conn.rollback()
+                stats["failed"] += 1
+                log.warning("extract failed %s: %s", item.source_id, e)
+            except Exception:
+                conn.rollback()
+                stats["failed"] += 1
+                log.exception("failed %s", item.source_id)
+        if prune:
+            stats["pruned"] = db.prune_unseen(conn, name, started)
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        error = f"{type(e).__name__}: {e}"
+        log.exception("run aborted")
+    finally:
+        getattr(source, "close", lambda: None)()
+        db.finish_run(conn, run_id, dict(stats), error)
+    return stats
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="raginis-ingest", description=__doc__.split("\n")[0])
+    p.add_argument("--source", choices=["all", "nextcloud", "paperless"], default="all")
+    p.add_argument("--full", action="store_true", help="re-extract and re-embed everything")
+    p.add_argument("--no-prune", action="store_true", help="keep documents missing from source")
+    p.add_argument("--log-level", default=settings.log_level)
+    args = p.parse_args(argv)
+    logging.basicConfig(
+        level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    names = ["nextcloud", "paperless"] if args.source == "all" else [args.source]
+    rc = 0
+    with db.connect() as conn:
+        for name in names:
+            t0 = time.monotonic()
+            log.info("=== %s ===", name)
+            try:
+                stats = run_source(conn, name, args.full, not args.no_prune)
+            except Exception as e:  # e.g. missing credentials
+                log.error("%s: %s", name, e)
+                rc = 1
+                continue
+            log.info("%s done in %.0fs: %s", name, time.monotonic() - t0, dict(stats))
+            if stats["failed"]:
+                rc = 1
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

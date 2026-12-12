@@ -1,0 +1,53 @@
+name: raginis
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: raginis-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-raginis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raginis}
+      POSTGRES_DB: ${POSTGRES_DB:-raginis}
+    volumes:
+      - raginis-pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Uncomment to reach the DB from the host (psql, DBeaver, ...)
+    # ports:
+    #   - "5433:5432"
+
+  raginis:
+    image: ghcr.io/lukasz-lobocki/raginis:${RAGINIS_TAG:-latest}
+    # To build locally instead of pulling: docker compose build raginis
+    build: .
+    container_name: raginis
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RAGINIS_DATABASE_URL: postgresql://${POSTGRES_USER:-raginis}:${POSTGRES_PASSWORD:-raginis}@db:5432/${POSTGRES_DB:-raginis}
+    ports:
+      - "${RAGINIS_PUBLISH_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # One-shot ingestion job; run with: docker compose run --rm ingest [--source ...] [--full]
+  ingest:
+    image: ghcr.io/lukasz-lobocki/raginis:${RAGINIS_TAG:-latest}
+    build: .
+    profiles: ["ingest"]
+    env_file: .env
+    environment:
+      RAGINIS_DATABASE_URL: postgresql://${POSTGRES_USER:-raginis}:${POSTGRES_PASSWORD:-raginis}@db:5432/${POSTGRES_DB:-raginis}
+    entrypoint: ["raginis-ingest"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  raginis-pgdata:
