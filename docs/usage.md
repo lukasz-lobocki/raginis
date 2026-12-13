@@ -13,7 +13,6 @@ scripts/ingest-nextcloud.sh             # only Nextcloud
 scripts/ingest-paperless.sh             # only Paperless
 scripts/ingest.sh --full                # re-extract and re-embed everything
 scripts/ingest.sh --no-prune            # do not delete documents missing from the source
-scripts/ingest.sh --refresh-uris        # only rewrite stored source links, no crawling
 scripts/ingest.sh --log-level DEBUG
 ```
 
@@ -67,12 +66,7 @@ In Open WebUI pick the **raginis** model and chat normally. Each turn:
 1. your latest message is used as the retrieval query,
 2. the best passages are shown to the model with numbered labels,
 3. the answer cites `[n]` and ends with a **Sources** list whose titles link straight to the file
-   in Nextcloud (`<public>/f/<fileid>`) or the document in Paperless
-   (`<public>/documents/<id>/details`). The same links are logged by the server
-   (`source links: [1] https://…`), so `docker compose logs raginis` shows what a past answer
-   pointed at. Use `RAGINIS_NEXTCLOUD_PUBLIC_URL` / `RAGINIS_PAPERLESS_PUBLIC_URL` to control the
-   address part of those links when it differs from the address raginis crawls; see
-   [configuration §7 Source links](configuration.md#7-source-links).
+   in Nextcloud (`/f/<fileid>`) or the document in Paperless (`/documents/<id>/details`).
 
 Tips:
 
@@ -106,7 +100,6 @@ the `X-Raginis-Sources` response header. `GET /v1/search?q=…&k=5` returns raw 
 | Pin a version | `RAGINIS_TAG=0.1.0` in `.env` |
 | Logs | `docker compose logs -f raginis` |
 | Rebuild index after changing chunking/embedding settings | `scripts/ingest.sh --full` |
-| Apply changed source-link addresses to indexed documents | `scripts/ingest.sh --refresh-uris` |
 | Backup | `docker compose exec -T db pg_dump -U raginis raginis | gzip > raginis.sql.gz` |
 | Wipe and start over | `docker compose down -v && docker compose up -d && scripts/ingest.sh` |
 
@@ -123,5 +116,4 @@ the `X-Raginis-Sources` response header. `GET /v1/search?q=…&k=5` returns raw 
 | Answers ignore the documents | run `scripts/search.sh` to confirm hits; raise `RAGINIS_TOP_K`; set `RAGINIS_FTS_CONFIG` to your language; check the Open WebUI model has no competing system prompt/knowledge attached. |
 | Model answers with `<think>` blocks | gateway drops `chat_template_kwargs`; set `RAGINIS_THINKING=passthrough` and add `/no_think` to the Open WebUI model's system prompt, or configure thinking off on the gateway. |
 | Title generation is slow / weird | set Open WebUI **Task Model (External)** to the direct `Qwen3.8-Flash` connection. |
-| Source links point at an address you cannot open | set `RAGINIS_NEXTCLOUD_PUBLIC_URL` / `RAGINIS_PAPERLESS_PUBLIC_URL`, restart, then run `scripts/ingest.sh --refresh-uris` once to rewrite the links of already indexed documents. |
 | Nothing may download at run time — is that true? | yes: the image contains all code; `HF_HUB_OFFLINE=1`/`TRANSFORMERS_OFFLINE=1` are set as a guard, and no torch/transformers are installed at all (`docker run --rm ghcr.io/lukasz-lobocki/raginis pip list`). |

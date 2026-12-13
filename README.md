@@ -24,10 +24,6 @@ Single-user, self-hosted **RAG** (retrieval-augmented generation). Ask questions
 * **No duplicated files**: raginis only stores chunk text + embeddings + metadata and deep links
   back to Nextcloud / Paperless. Unchanged documents are skipped, identical content across
   sources is indexed once.
-* **Clickable sources**: answers end with a Sources list linking to the original document, and the
-  same links are logged. The address can differ from the one raginis crawls with
-  (`RAGINIS_NEXTCLOUD_PUBLIC_URL`, `RAGINIS_PAPERLESS_PUBLIC_URL`) — handy behind a reverse proxy
-  or VPN.
 * **Every outbound request** carries a configurable `User-Agent` (`raginis/<version>`).
 * Container published to `ghcr.io/lukasz-lobocki/raginis` by GitHub Actions.
 

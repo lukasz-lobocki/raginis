@@ -5,9 +5,6 @@ Incremental by design:
   * changed version but identical text hash   -> metadata refreshed, no re-embedding
   * identical text already indexed elsewhere  -> recorded as duplicate_of, no chunks stored
   * documents no longer listed by the source  -> pruned (unless --no-prune)
-
-`--refresh-uris` skips all crawling and only rewrites the citation links stored in `documents.uri`
-from the current RAGINIS_NEXTCLOUD_PUBLIC_URL / RAGINIS_PAPERLESS_PUBLIC_URL.
 """
 
 from __future__ import annotations
@@ -39,39 +36,6 @@ def _make_source(name: str) -> Source:
 
         return PaperlessSource()
     raise ValueError(name)
-
-
-def rebuild_uri(name: str, doc: db.StoredDoc) -> str | None:
-    """Citation link of an already indexed document, rebuilt from stored metadata only."""
-    if name == "nextcloud":
-        from raginis.sources.nextcloud import NextcloudSource
-
-        fileid = doc.meta.get("fileid") or ""
-        return NextcloudSource.link(fileid) if fileid else None
-    if name == "paperless":
-        from raginis.sources.paperless import PaperlessSource
-
-        return PaperlessSource.link(doc.source_id)
-    raise ValueError(name)
-
-
-def refresh_uris(conn, name: str) -> Counter:
-    """Rewrite documents.uri from the configured public URL. Needs no source credentials and
-    touches neither chunks nor embeddings."""
-    stats: Counter = Counter()
-    for doc in db.iter_documents(conn, name):
-        stats["seen"] += 1
-        try:
-            uri = rebuild_uri(name, doc)
-        except Exception:
-            stats["failed"] += 1
-            log.exception("cannot rebuild link for %s #%d", name, doc.id)
-            continue
-        if db.set_document_uri(conn, doc.id, uri):
-            stats["updated"] += 1
-            log.debug("%s #%d -> %s", name, doc.id, uri)
-    conn.commit()
-    return stats
 
 
 def index_item(conn, source: Source, item: SourceItem, started: datetime, full: bool) -> str:
@@ -162,11 +126,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--source", choices=["all", "nextcloud", "paperless"], default="all")
     p.add_argument("--full", action="store_true", help="re-extract and re-embed everything")
     p.add_argument("--no-prune", action="store_true", help="keep documents missing from source")
-    p.add_argument(
-        "--refresh-uris",
-        action="store_true",
-        help="only rewrite stored citation links from RAGINIS_*_PUBLIC_URL; no crawling",
-    )
     p.add_argument("--log-level", default=settings.log_level)
     args = p.parse_args(argv)
     logging.basicConfig(
@@ -181,10 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             t0 = time.monotonic()
             log.info("=== %s ===", name)
             try:
-                if args.refresh_uris:
-                    stats = refresh_uris(conn, name)
-                else:
-                    stats = run_source(conn, name, args.full, not args.no_prune)
+                stats = run_source(conn, name, args.full, not args.no_prune)
             except Exception as e:  # e.g. missing credentials
                 log.error("%s: %s", name, e)
                 rc = 1

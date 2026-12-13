@@ -30,11 +30,6 @@ PROPFIND_BODY = """<?xml version="1.0"?>
 class NextcloudSource:
     name = "nextcloud"
 
-    @staticmethod
-    def link(fileid: str) -> str:
-        """Citation link for a file id, built from RAGINIS_NEXTCLOUD_PUBLIC_URL."""
-        return f"{settings.nextcloud_public_base}/f/{fileid}"
-
     def __init__(self) -> None:
         if not settings.nextcloud_user or not settings.nextcloud_password:
             raise RuntimeError("RAGINIS_NEXTCLOUD_USER / RAGINIS_NEXTCLOUD_PASSWORD are required")
@@ -119,7 +114,7 @@ class NextcloudSource:
                 title=PurePosixPath(path).name,
                 name=PurePosixPath(path).name,
                 version=etag or prop.findtext("d:getlastmodified", default="", namespaces=NS),
-                uri=self.link(fileid) if fileid else None,
+                uri=f"{self.base}/f/{fileid}" if fileid else None,
                 mime=prop.findtext("d:getcontenttype", default=None, namespaces=NS),
                 size=size,
                 metadata={

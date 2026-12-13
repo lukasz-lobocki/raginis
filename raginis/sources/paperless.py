@@ -23,11 +23,6 @@ FIELDS = (
 class PaperlessSource:
     name = "paperless"
 
-    @staticmethod
-    def link(document_id: str | int) -> str:
-        """Citation link for a document id, built from RAGINIS_PAPERLESS_PUBLIC_URL."""
-        return f"{settings.paperless_public_base}/documents/{document_id}/details"
-
     def __init__(self) -> None:
         if not settings.paperless_token:
             raise RuntimeError("RAGINIS_PAPERLESS_TOKEN is required")
@@ -92,7 +87,7 @@ class PaperlessSource:
             title=d.get("title") or d.get("original_file_name") or f"document {d['id']}",
             name=f"paperless-{d['id']}.md",
             version=str(d.get("modified") or ""),
-            uri=self.link(d["id"]),
+            uri=f"{self.base}/documents/{d['id']}/details",
             mime="text/markdown",
             metadata=meta,
         )

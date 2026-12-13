@@ -25,9 +25,6 @@ http://nexidi.lan
    Shares received from other users appear under the user's root and are indexed too, **unless excluded**.
 5. Verify: `curl -u USER:APP_PASSWORD -X PROPFIND -H "Depth: 0" http://nexidi.lan/remote.php/dav/files/USER/`
    must return HTTP 207.
-6. If you open Nextcloud in a browser through a **different address** than the one raginis crawls
-   (reverse proxy, https hostname, VPN), put that browser-facing address into
-   `RAGINIS_NEXTCLOUD_PUBLIC_URL` — see [7. Source links](#7-source-links).
 
 ### Paperless-ngx
 
@@ -38,9 +35,6 @@ http://dock.lan:8081
 3. All documents visible to that user are indexed (Paperless permissions apply). To restrict,
    create a dedicated Paperless user and share only the wanted documents/tags with it.
 4. Verify: `curl -H "Authorization: Token $TOKEN" "http://dock.lan:8081/api/documents/?page_size=1"`.
-5. If you open Paperless in a browser through a **different address** than the one raginis queries,
-   put that browser-facing address into `RAGINIS_PAPERLESS_PUBLIC_URL` — see
-   [7. Source links](#7-source-links).
 
 ### OpenAI-compatible inference server
 
@@ -161,46 +155,3 @@ Formats supported out of the box: `.msg` (Outlook; body + headers via Docling's 
 Paperless, whose OCR text is used), `.docx`, `.pptx`, `.txt`, `.md`. Docling can also parse
 `.eml`, `.html`, `.xlsx`, `.csv` — add the extension to `RAGINIS_EXTENSIONS` and the matching
 `docling-slim[...]` extra to `pyproject.toml` / allowed formats in `raginis/extract.py`.
-
-## 7. Source links
-
-Every answer ends with a **Sources** list whose titles link back to the original document, and the
-same links are written to the server log (`source links: [1] https://…`). The link is built from
-the *public* address, which does not have to be the address raginis itself talks to:
-
-| Variable | Used for | Example |
-|----------|----------|---------|
-| `RAGINIS_NEXTCLOUD_URL` | WebDAV crawling (inside the container) | `http://nexidi.lan` |
-| `RAGINIS_NEXTCLOUD_PUBLIC_URL` | links in answers / log | `https://cloud.example.org` |
-| `RAGINIS_PAPERLESS_URL` | REST queries (inside the container) | `http://dock.lan:8081` |
-| `RAGINIS_PAPERLESS_PUBLIC_URL` | links in answers / log | `https://docs.example.org` |
-
-Link shapes: Nextcloud `<public>/f/<fileid>`, Paperless `<public>/documents/<id>/details`.
-
-* Both public variables are **optional**; when empty the internal `*_URL` is used, so an existing
-  setup keeps working unchanged.
-* Set them when the crawler address is not clickable for you: container-only names, plain http on
-  a LAN port, or an address only reachable through the VPN you are not on while reading answers.
-* Links are stored per document at ingestion time, so changing a variable only affects documents
-  indexed afterwards. To update the already indexed ones, run `scripts/ingest.sh --refresh-uris`:
-  it rebuilds every stored link from the current settings without contacting Nextcloud or
-  Paperless, without fetching any file and without re-embedding. Until you do, old documents keep
-  citing the previous address.
-* A trailing `/` is ignored; do not include a path (`…/nextcloud`) — the link is appended directly.
-
-### `--refresh-uris`
-
-```bash
-scripts/ingest.sh --refresh-uris                    # both sources
-scripts/ingest-nextcloud.sh --refresh-uris          # one source only
-docker compose run --rm ingest --refresh-uris --log-level DEBUG   # log every changed link
-```
-
-| Fact | Detail |
-|------|--------|
-| Network | none — the link inputs (`fileid`, document id) are already in `documents.metadata` |
-| Credentials | not required, so it also works before the Nextcloud app password is filled in |
-| Cost | one `UPDATE` per document whose link actually changed; `chunks` untouched |
-| Stats | logged as `{'seen': N, 'updated': M}`; `updated` counts real changes only |
-| Runs table | deliberately **not** recorded in `ingest_runs`, so `status.sh` keeps showing the last real ingestion |
-| Files never linked | Nextcloud entries indexed without a `fileid` stay link-less |

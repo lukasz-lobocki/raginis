@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "raginis"
-version = "1.1.2"
+version = "0.1.0"
 description = "Single-user homelab RAG over Nextcloud and Paperless-ngx documents"
 readme = "README.md"
 requires-python = ">=3.12"
