@@ -181,7 +181,26 @@ Link shapes: Nextcloud `<public>/f/<fileid>`, Paperless `<public>/documents/<id>
   setup keeps working unchanged.
 * Set them when the crawler address is not clickable for you: container-only names, plain http on
   a LAN port, or an address only reachable through the VPN you are not on while reading answers.
-* Links are stored per document at ingestion time. After changing either variable, run a normal
-  `scripts/ingest.sh` — every unchanged document gets its link refreshed (no re-extraction, no
-  re-embedding). Until then, old documents keep citing the previous address.
+* Links are stored per document at ingestion time, so changing a variable only affects documents
+  indexed afterwards. To update the already indexed ones, run `scripts/ingest.sh --refresh-uris`:
+  it rebuilds every stored link from the current settings without contacting Nextcloud or
+  Paperless, without fetching any file and without re-embedding. Until you do, old documents keep
+  citing the previous address.
 * A trailing `/` is ignored; do not include a path (`…/nextcloud`) — the link is appended directly.
+
+### `--refresh-uris`
+
+```bash
+scripts/ingest.sh --refresh-uris                    # both sources
+scripts/ingest-nextcloud.sh --refresh-uris          # one source only
+docker compose run --rm ingest --refresh-uris --log-level DEBUG   # log every changed link
+```
+
+| Fact | Detail |
+|------|--------|
+| Network | none — the link inputs (`fileid`, document id) are already in `documents.metadata` |
+| Credentials | not required, so it also works before the Nextcloud app password is filled in |
+| Cost | one `UPDATE` per document whose link actually changed; `chunks` untouched |
+| Stats | logged as `{'seen': N, 'updated': M}`; `updated` counts real changes only |
+| Runs table | deliberately **not** recorded in `ingest_runs`, so `status.sh` keeps showing the last real ingestion |
+| Files never linked | Nextcloud entries indexed without a `fileid` stay link-less |

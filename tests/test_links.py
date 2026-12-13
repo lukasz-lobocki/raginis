@@ -8,7 +8,8 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from raginis.config import settings
-from raginis.db import Hit
+from raginis.db import Hit, StoredDoc
+from raginis.ingest import rebuild_uri
 from raginis.retrieval import build_context
 from raginis.sources import SourceItem
 from raginis.sources.nextcloud import NextcloudSource
@@ -111,3 +112,28 @@ def test_context_and_sources_carry_the_link():
 def test_source_item_defaults_to_no_link():
     item = SourceItem(source="nextcloud", source_id="/x.txt", title="x", name="x.txt", version="v")
     assert item.uri is None
+
+
+# --refresh-uris rebuilds stored links from metadata alone: no crawling, no credentials.
+
+
+def test_rebuild_uri_nextcloud_from_metadata(nc_settings, monkeypatch):
+    monkeypatch.setattr(settings, "nextcloud_public_url", "https://cloud.example.org")
+    doc = StoredDoc(id=1, source_id="/Documents/invoice.pdf", uri=None, metadata={"fileid": "4242"})
+    assert rebuild_uri("nextcloud", doc) == "https://cloud.example.org/f/4242"
+
+
+def test_rebuild_uri_nextcloud_without_fileid(nc_settings):
+    doc = StoredDoc(id=1, source_id="/x.txt", uri="http://old/x.txt", metadata={})
+    assert rebuild_uri("nextcloud", doc) is None
+
+
+def test_rebuild_uri_paperless_from_source_id(pl_settings, monkeypatch):
+    monkeypatch.setattr(settings, "paperless_public_url", "https://docs.example.org")
+    doc = StoredDoc(id=7, source_id="77", uri=None, metadata={})
+    assert rebuild_uri("paperless", doc) == "https://docs.example.org/documents/77/details"
+
+
+def test_rebuild_uri_unknown_source():
+    with pytest.raises(ValueError):
+        rebuild_uri("dropbox", StoredDoc(id=1, source_id="x", uri=None, metadata={}))

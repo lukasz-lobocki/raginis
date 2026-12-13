@@ -70,5 +70,16 @@ class Settings(BaseSettings):
     max_file_bytes: int = 100 * 1024 * 1024
     log_level: str = "INFO"
 
+    # --- link bases ------------------------------------------------------------
+    @property
+    def nextcloud_public_base(self) -> str:
+        """Base of the Nextcloud links shown to the user; falls back to the crawled address."""
+        return (self.nextcloud_public_url or self.nextcloud_url).rstrip("/")
+
+    @property
+    def paperless_public_base(self) -> str:
+        """Base of the Paperless links shown to the user; falls back to the queried address."""
+        return (self.paperless_public_url or self.paperless_url).rstrip("/")
+
 
 settings = Settings()

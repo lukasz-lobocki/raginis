@@ -23,13 +23,15 @@ FIELDS = (
 class PaperlessSource:
     name = "paperless"
 
+    @staticmethod
+    def link(document_id: str | int) -> str:
+        """Citation link for a document id, built from RAGINIS_PAPERLESS_PUBLIC_URL."""
+        return f"{settings.paperless_public_base}/documents/{document_id}/details"
+
     def __init__(self) -> None:
         if not settings.paperless_token:
             raise RuntimeError("RAGINIS_PAPERLESS_TOKEN is required")
         self.base = settings.paperless_url.rstrip("/")
-        # links handed to the user; may differ from `base` when raginis reaches Paperless
-        # over an internal address they cannot open
-        self.public_base = (settings.paperless_public_url or settings.paperless_url).rstrip("/")
         self.client = httpx.Client(
             base_url=self.base,
             headers={
@@ -90,7 +92,7 @@ class PaperlessSource:
             title=d.get("title") or d.get("original_file_name") or f"document {d['id']}",
             name=f"paperless-{d['id']}.md",
             version=str(d.get("modified") or ""),
-            uri=f"{self.public_base}/documents/{d['id']}/details",
+            uri=self.link(d["id"]),
             mime="text/markdown",
             metadata=meta,
         )

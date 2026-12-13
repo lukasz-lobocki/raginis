@@ -30,13 +30,15 @@ PROPFIND_BODY = """<?xml version="1.0"?>
 class NextcloudSource:
     name = "nextcloud"
 
+    @staticmethod
+    def link(fileid: str) -> str:
+        """Citation link for a file id, built from RAGINIS_NEXTCLOUD_PUBLIC_URL."""
+        return f"{settings.nextcloud_public_base}/f/{fileid}"
+
     def __init__(self) -> None:
         if not settings.nextcloud_user or not settings.nextcloud_password:
             raise RuntimeError("RAGINIS_NEXTCLOUD_USER / RAGINIS_NEXTCLOUD_PASSWORD are required")
         self.base = settings.nextcloud_url.rstrip("/")
-        # links handed to the user; may differ from `base` when raginis reaches Nextcloud
-        # over an internal address they cannot open
-        self.public_base = (settings.nextcloud_public_url or settings.nextcloud_url).rstrip("/")
         self.user = settings.nextcloud_user
         self.dav_root = f"/remote.php/dav/files/{quote(self.user)}"
         self.client = httpx.Client(
@@ -117,7 +119,7 @@ class NextcloudSource:
                 title=PurePosixPath(path).name,
                 name=PurePosixPath(path).name,
                 version=etag or prop.findtext("d:getlastmodified", default="", namespaces=NS),
-                uri=f"{self.public_base}/f/{fileid}" if fileid else None,
+                uri=self.link(fileid) if fileid else None,
                 mime=prop.findtext("d:getcontenttype", default=None, namespaces=NS),
                 size=size,
                 metadata={
