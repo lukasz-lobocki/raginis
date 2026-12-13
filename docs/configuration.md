@@ -10,6 +10,9 @@ List-valued settings are JSON arrays, e.g. `RAGINIS_NEXTCLOUD_FOLDERS=["/Documen
 
 http://nexidi.lan
 
+Set `RAGINIS_NEXTCLOUD_PUBLIC_URL` when users reach Nextcloud at a different browser-facing
+address from `RAGINIS_NEXTCLOUD_URL`. The public URL is used in answer source links and logs.
+
 1. Log in as the user whose files should be indexed.
 2. **Settings → Personal → Security → Devices & sessions → App name:** `raginis` → **Create new app password**.
 3. Put the login name into `RAGINIS_NEXTCLOUD_USER` and the generated password into
@@ -29,6 +32,9 @@ http://nexidi.lan
 ### Paperless-ngx
 
 http://dock.lan:8081
+
+Set `RAGINIS_PAPERLESS_PUBLIC_URL` when users reach Paperless-ngx at a different browser-facing
+address from `RAGINIS_PAPERLESS_URL`. The public URL is used in answer source links and logs.
 
 1. Log in → avatar menu → **My Profile** → **API Auth Token** → generate/copy.
 2. `RAGINIS_PAPERLESS_TOKEN=<token>`.

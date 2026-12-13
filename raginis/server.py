@@ -117,8 +117,13 @@ async def chat_completions(request: Request, conn: psycopg.AsyncConnection = Dep
             log.exception("retrieval failed; answering without context")
             hits = []
         context, sources = build_context(hits)
-        log.info("retrieved %d chunks in %.2fs for %r", len(sources), time.monotonic() - t0,
-                 query[:80])
+        log.info(
+            "retrieved %d chunks in %.2fs for %r sources=%r",
+            len(sources),
+            time.monotonic() - t0,
+            query[:80],
+            sources,
+        )
         system = {"role": "system", "content": SYSTEM_PROMPT.format(context=context or "(none)")}
         # keep a client-provided system prompt, but put ours first
         messages = [system] + messages

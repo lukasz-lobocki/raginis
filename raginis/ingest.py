@@ -85,7 +85,7 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
     embeddings = embed_sync(format_document(c.embed_text, item.title) for c in chunks)
     db.replace_chunks(conn, doc_id, [(c.ord, c.heading, c.text) for c in chunks], embeddings)
     conn.commit()
-    log.info("indexed %s (%d chunks)", item.source_id, len(chunks))
+    log.info("indexed %s (%d chunks) <%s>", item.source_id, len(chunks), item.uri)
     return "indexed"
 
 

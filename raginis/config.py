@@ -51,6 +51,7 @@ class Settings(BaseSettings):
 
     # --- Nextcloud -----------------------------------------------------------
     nextcloud_url: str = "http://nexidi.lan"
+    nextcloud_public_url: str = ""
     nextcloud_user: str = ""
     nextcloud_password: str = ""  # use an app password
     nextcloud_folders: list[str] = Field(default_factory=lambda: ["/"])
@@ -58,6 +59,7 @@ class Settings(BaseSettings):
 
     # --- Paperless-ngx -------------------------------------------------------
     paperless_url: str = "http://dock.lan:8081"
+    paperless_public_url: str = ""
     paperless_token: str = ""
     paperless_page_size: int = 100
 

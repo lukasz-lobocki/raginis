@@ -61,18 +61,27 @@ def build_context(hits: list[Hit]) -> tuple[str, list[dict]]:
     sources: list[dict] = []
     used = 0
     for i, h in enumerate(hits, start=1):
+        uri = h.uri
+        if h.source == "nextcloud" and settings.nextcloud_public_url:
+            public_base = settings.nextcloud_public_url.rstrip("/")
+            if uri and "/f/" in uri:
+                uri = public_base + uri[uri.index("/f/") :]
+        elif h.source == "paperless" and settings.paperless_public_url:
+            public_base = settings.paperless_public_url.rstrip("/")
+            if uri and "/documents/" in uri:
+                uri = public_base + uri[uri.index("/documents/") :]
         head = f"[{i}] {h.title or h.source_id} ({h.source})"
         if h.heading:
             head += f" — {h.heading}"
-        if h.uri:
-            head += f" <{h.uri}>"
+        if uri:
+            head += f" <{uri}>"
         block = f"{head}\n{h.content}"
         if used + len(block) > settings.max_context_chars and blocks:
             break
         used += len(block)
         blocks.append(block)
         sources.append(
-            {"n": i, "title": h.title, "uri": h.uri, "source": h.source,
+            {"n": i, "title": h.title, "uri": uri, "source": h.source,
              "source_id": h.source_id, "heading": h.heading, "score": round(h.score, 4)}
         )
     return "\n\n".join(blocks), sources
