@@ -1,7 +1,8 @@
 """Ingestion CLI: python -m raginis.ingest [--source all|nextcloud|paperless] [--full] [--no-prune]
 
 Incremental by design:
-  * unchanged `version` (etag / modified)      -> skipped, nothing fetched
+  * unchanged `version` (etag / modified)      -> skipped, nothing fetched (only last_seen_at and
+                                                  the citation link are refreshed)
   * changed version but identical text hash   -> metadata refreshed, no re-embedding
   * identical text already indexed elsewhere  -> recorded as duplicate_of, no chunks stored
   * documents no longer listed by the source  -> pruned (unless --no-prune)
@@ -41,7 +42,7 @@ def _make_source(name: str) -> Source:
 def index_item(conn, source: Source, item: SourceItem, started: datetime, full: bool) -> str:
     existing = db.get_document(conn, item.source, item.source_id)
     if existing and not full and existing.version == item.version and item.version:
-        db.touch_document(conn, existing.id, started)
+        db.touch_document(conn, existing.id, started, item.uri)
         conn.commit()
         return "skipped"
 
