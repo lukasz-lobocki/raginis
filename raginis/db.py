@@ -56,8 +56,12 @@ def find_by_sha(conn: psycopg.Connection, sha: str, exclude_id: int | None) -> i
     return row["id"] if row else None
 
 
-def touch_document(conn: psycopg.Connection, doc_id: int, started: datetime) -> None:
-    conn.execute("UPDATE documents SET last_seen_at=%s WHERE id=%s", (started, doc_id))
+def touch_document(
+    conn: psycopg.Connection, doc_id: int, started: datetime, uri: str | None
+) -> None:
+    """Known-unchanged document: refresh last_seen_at and the citation link, which depends on
+    RAGINIS_*_PUBLIC_URL and may have changed since the document was indexed."""
+    conn.execute("UPDATE documents SET last_seen_at=%s, uri=%s WHERE id=%s", (started, uri, doc_id))
 
 
 def upsert_document(

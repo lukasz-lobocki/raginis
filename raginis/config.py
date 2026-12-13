@@ -50,14 +50,16 @@ class Settings(BaseSettings):
     chunk_overlap_chars: int = 150
 
     # --- Nextcloud -----------------------------------------------------------
-    nextcloud_url: str = "http://nexidi.lan"
+    nextcloud_url: str = "http://nexidi.lan"  # base raginis itself crawls (WebDAV)
+    nextcloud_public_url: str = ""  # base used in links shown to the user; "" = nextcloud_url
     nextcloud_user: str = ""
     nextcloud_password: str = ""  # use an app password
     nextcloud_folders: list[str] = Field(default_factory=lambda: ["/"])
     nextcloud_exclude: list[str] = Field(default_factory=list)  # path prefixes to skip
 
     # --- Paperless-ngx -------------------------------------------------------
-    paperless_url: str = "http://dock.lan:8081"
+    paperless_url: str = "http://dock.lan:8081"  # base raginis itself queries (REST)
+    paperless_public_url: str = ""  # base used in links shown to the user; "" = paperless_url
     paperless_token: str = ""
     paperless_page_size: int = 100
 

@@ -119,6 +119,9 @@ async def chat_completions(request: Request, conn: psycopg.AsyncConnection = Dep
         context, sources = build_context(hits)
         log.info("retrieved %d chunks in %.2fs for %r", len(sources), time.monotonic() - t0,
                  query[:80])
+        if sources:
+            log.info("source links: %s", ", ".join(
+                f"[{s['n']}] {s['uri'] or s['source_id']}" for s in sources))
         system = {"role": "system", "content": SYSTEM_PROMPT.format(context=context or "(none)")}
         # keep a client-provided system prompt, but put ours first
         messages = [system] + messages

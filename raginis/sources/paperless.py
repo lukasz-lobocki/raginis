@@ -27,6 +27,9 @@ class PaperlessSource:
         if not settings.paperless_token:
             raise RuntimeError("RAGINIS_PAPERLESS_TOKEN is required")
         self.base = settings.paperless_url.rstrip("/")
+        # links handed to the user; may differ from `base` when raginis reaches Paperless
+        # over an internal address they cannot open
+        self.public_base = (settings.paperless_public_url or settings.paperless_url).rstrip("/")
         self.client = httpx.Client(
             base_url=self.base,
             headers={
@@ -87,7 +90,7 @@ class PaperlessSource:
             title=d.get("title") or d.get("original_file_name") or f"document {d['id']}",
             name=f"paperless-{d['id']}.md",
             version=str(d.get("modified") or ""),
-            uri=f"{self.base}/documents/{d['id']}/details",
+            uri=f"{self.public_base}/documents/{d['id']}/details",
             mime="text/markdown",
             metadata=meta,
         )
