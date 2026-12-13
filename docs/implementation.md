@@ -69,11 +69,11 @@ bypass retrieval.
 git clone https://github.com/lukasz-lobocki/raginis.git /opt/raginis
 cd /opt/raginis
 cp .env.example .env
-$EDITOR .env          # see docs/configuration.md – at minimum: POSTGRES_PASSWORD,
-                      # RAGINIS_NEXTCLOUD_USER/PASSWORD, RAGINIS_PAPERLESS_TOKEN
-docker compose pull   # pulls pgvector + ghcr.io/lukasz-lobocki/raginis:latest
+$EDITOR .env                             # see docs/configuration.md – at minimum: POSTGRES_PASSWORD,
+                                         # RAGINIS_NEXTCLOUD_USER/PASSWORD, RAGINIS_PAPERLESS_TOKEN
+docker compose pull                      # pulls pgvector + ghcr.io/lukasz-lobocki/raginis:latest
 docker compose up -d
-docker compose logs -f raginis   # wait for "Application startup complete"
+docker compose logs -f raginis           # wait for "Application startup complete"
 curl -s http://localhost:8080/healthz
 ```
 
@@ -87,9 +87,9 @@ docker compose exec -T db psql -U raginis -d raginis < db/init/001_schema.sql
 ### First ingestion
 
 ```bash
-scripts/ingest.sh                 # both sources, incremental
-scripts/status.sh                 # counts + last runs
-scripts/search.sh "boiler invoice"   # retrieval only, no LLM
+scripts/ingest.sh                     # both sources, incremental
+scripts/status.sh                     # counts + last runs
+scripts/search.sh "boiler invoice"    # retrieval only, no LLM
 ```
 
 ### Schedule incremental runs

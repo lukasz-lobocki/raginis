@@ -1,9 +1,10 @@
+<div align="center">
+    <img src="https://img.shields.io/badge/AI--coded-Human--reviewed-blue?style=for-the-badge" alt="This repo used AI">
+</div>
+
 # raginis
 
-Single-user, self-hosted **RAG** (retrieval-augmented generation) over the documents you already
-keep in **Nextcloud** and **Paperless-ngx**, answered by your own OpenAI-compatible LLM server and
-used from **Open WebUI**. Built for a homelab: one container + PostgreSQL/pgvector, no cloud, no
-Hugging Face downloads, nothing fetched at run time.
+Single-user, self-hosted **RAG** (retrieval-augmented generation). Ask questions about your own documents in **Open WebUI** without duplicating your source files. Documents served by **Nextcloud** and **Paperless-ngx** are indexed in **PostgreSQL** with pgvector, and are answered by the models on your local **OpenAI-compatible** server. Built for a homelab: one container + PostgreSQL/pgvector. No cloud, no Hugging Face downloads. Nothing fetched at run time.
 
 ![image](docs/gemini-svg-read.svg)
 
@@ -30,10 +31,11 @@ Hugging Face downloads, nothing fetched at run time.
 
 ```bash
 git clone https://github.com/lukasz-lobocki/raginis.git && cd raginis
-cp .env.example .env            # fill in Nextcloud app password + Paperless token
-docker compose up -d            # pgvector + raginis API on :8080
-scripts/ingest.sh               # first full ingestion
-curl -s localhost:8080/healthz  # {"status":"ok", "documents": ..., "chunks": ...}
+
+cp .env.example .env              # fill in Nextcloud app password + Paperless token
+docker compose up -d              # pgvector + raginis API on :8080
+scripts/ingest.sh                 # first full ingestion
+curl -s localhost:8080/healthz    # {"status":"ok", "documents": ..., "chunks": ...}
 ```
 
 Then in Open WebUI → **Admin → Settings → Connections → OpenAI API → +**:
@@ -44,9 +46,9 @@ Model **raginis** appears in the model picker.
 
 | Guide | Contents |
 |-------|----------|
-| [docs/implementation.md](docs/implementation.md) | Architecture, deployment step by step, building the image, CI/CD to GHCR |
-| [docs/configuration.md](docs/configuration.md) | Every setting, source credentials, Open WebUI wiring, tuning |
-| [docs/usage.md](docs/usage.md) | Ingestion & scheduling, asking questions, inspecting the index, troubleshooting |
+| [Implementation](docs/implementation.md) | Architecture, deployment step by step, building the image, CI/CD to GHCR |
+| [Configuration](docs/configuration.md) | Every setting, source credentials, Open WebUI wiring, tuning |
+| [Usage](docs/usage.md) | Ingestion & scheduling, asking questions, inspecting the index, troubleshooting |
 
 ## Repository layout
 

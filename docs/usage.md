@@ -42,8 +42,8 @@ journalctl -u raginis-ingest.service -n 50
 ### Inspecting the index
 
 ```bash
-scripts/status.sh                 # /healthz counters + last 10 ingest runs
-scripts/search.sh "car insurance premium"   # raw hybrid retrieval, no LLM
+scripts/status.sh                                    # /healthz counters + last 10 ingest runs
+scripts/search.sh "car insurance premium"            # raw hybrid retrieval, no LLM
 docker compose exec db psql -U raginis -d raginis
 ```
 
