@@ -90,7 +90,7 @@ async def models():
 
 
 @app.get("/v1/search", dependencies=[Depends(check_auth)])
-async def search(q: str, k: int | None = None, request: Request = None,
+async def search(request: Request, q: str, k: int | None = None,
                  conn: psycopg.AsyncConnection = Depends(get_conn)):
     hits = await retrieve(conn, request.app.state.http, q, k)
     return {"query": q, "hits": [h.__dict__ for h in hits]}

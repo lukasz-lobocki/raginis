@@ -13,7 +13,7 @@ from xml.etree import ElementTree as ET
 import httpx
 
 from raginis.config import settings
-from raginis.sources import Payload, SourceItem
+from raginis.sources import SourceItem
 
 log = logging.getLogger(__name__)
 
@@ -40,12 +40,10 @@ class NextcloudSource:
     def __init__(self) -> None:
         if not settings.nextcloud_user or not settings.nextcloud_password:
             raise RuntimeError("RAGINIS_NEXTCLOUD_USER / RAGINIS_NEXTCLOUD_PASSWORD are required")
-        self.base = settings.nextcloud_url.rstrip("/")
-        self.user = settings.nextcloud_user
-        self.dav_root = f"/remote.php/dav/files/{quote(self.user)}"
+        self.dav_root = f"/remote.php/dav/files/{quote(settings.nextcloud_user)}"
         self.client = httpx.Client(
-            base_url=self.base,
-            auth=(self.user, settings.nextcloud_password),
+            base_url=settings.nextcloud_url.rstrip("/"),
+            auth=(settings.nextcloud_user, settings.nextcloud_password),
             headers={"User-Agent": settings.user_agent, "OCS-APIRequest": "true"},
             timeout=httpx.Timeout(60.0, read=600.0),
             follow_redirects=True,
@@ -106,38 +104,38 @@ class NextcloudSource:
                 subfolders.append(path)
                 continue
             seen.add(path)
-            ext = PurePosixPath(path).suffix.lower()
-            if ext not in self.exts:
+            p = PurePosixPath(path)
+            if p.suffix.lower() not in self.exts:
                 continue
             size = int(prop.findtext("d:getcontentlength", default="0", namespaces=NS) or 0)
             if size > settings.max_file_bytes:
                 log.warning("skipping %s: %d bytes exceeds limit", path, size)
                 continue
             etag = (prop.findtext("d:getetag", default="", namespaces=NS) or "").strip('"')
+            modified = prop.findtext("d:getlastmodified", default="", namespaces=NS)
             fileid = prop.findtext("oc:fileid", default="", namespaces=NS)
             yield SourceItem(
                 source=self.name,
                 source_id=path,
-                title=PurePosixPath(path).name,
-                name=PurePosixPath(path).name,
-                version=etag or prop.findtext("d:getlastmodified", default="", namespaces=NS),
+                title=p.name,
+                name=p.name,
+                version=etag or modified,
                 uri=citation_link(fileid) if fileid else None,
                 mime=prop.findtext("d:getcontenttype", default=None, namespaces=NS),
-                size=size,
                 metadata={
                     "path": path,
                     "folder": posixpath.dirname(path),
                     "fileid": fileid,
-                    "modified": prop.findtext("d:getlastmodified", default="", namespaces=NS),
+                    "modified": modified,
                 },
             )
         for sub in subfolders:
             yield from self._walk(sub, seen)
 
-    def fetch(self, item: SourceItem) -> Payload:
+    def fetch(self, item: SourceItem) -> bytes:
         r = self.client.get(self._dav_url(item.source_id))
         r.raise_for_status()
-        return Payload(data=r.content)
+        return r.content
 
     def close(self) -> None:
         self.client.close()

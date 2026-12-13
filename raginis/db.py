@@ -132,13 +132,17 @@ def upsert_document(
     return row["id"]
 
 
+def delete_chunks(conn: psycopg.Connection, doc_id: int) -> None:
+    conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
+
+
 def replace_chunks(
     conn: psycopg.Connection,
     doc_id: int,
     chunks: list[tuple[int, str | None, str]],
     embeddings: list[list[float]],
 ) -> None:
-    conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
+    delete_chunks(conn, doc_id)
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO chunks (document_id, ord, heading, content, embedding) "

@@ -23,36 +23,28 @@ from datetime import UTC, datetime
 
 from raginis import db
 from raginis.config import settings
-from raginis.extract import ExtractionError, chunk_document, text_from_markdown, to_docling_document
+from raginis.extract import ExtractionError, extract_chunks
 from raginis.llm import embed_sync, format_document
-from raginis.sources import Source, SourceItem
+from raginis.sources import Source, SourceItem, nextcloud, paperless
 
 log = logging.getLogger("raginis.ingest")
 
 
 def _make_source(name: str) -> Source:
     if name == "nextcloud":
-        from raginis.sources.nextcloud import NextcloudSource
-
-        return NextcloudSource()
+        return nextcloud.NextcloudSource()
     if name == "paperless":
-        from raginis.sources.paperless import PaperlessSource
-
-        return PaperlessSource()
+        return paperless.PaperlessSource()
     raise ValueError(name)
 
 
 def rebuild_uri(name: str, doc: db.StoredDoc) -> str | None:
     """Citation link of an already indexed document, rebuilt from stored data only."""
     if name == "nextcloud":
-        from raginis.sources.nextcloud import citation_link as nc_link
-
         fileid = doc.meta.get("fileid") or ""
-        return nc_link(fileid) if fileid else None
+        return nextcloud.citation_link(fileid) if fileid else None
     if name == "paperless":
-        from raginis.sources.paperless import citation_link as pl_link
-
-        return pl_link(doc.source_id)
+        return paperless.citation_link(doc.source_id)
     raise ValueError(name)
 
 
@@ -86,41 +78,29 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
         conn.commit()
         return "skipped"
 
-    payload = source.fetch(item)
-    if payload.text is not None:
-        doc = text_from_markdown(item.name, payload.text)
-    else:
-        doc = to_docling_document(item.name, payload.data or b"")
-    chunks = chunk_document(doc, title=item.title)
+    chunks = extract_chunks(item.name, source.fetch(item), title=item.title)
     canonical = "\n".join(c.text for c in chunks)
     sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    record = dict(
+        source=item.source, source_id=item.source_id, title=item.title, uri=item.uri,
+        mime=item.mime, version=item.version, sha=sha, metadata=item.metadata, seen_at=started,
+    )
 
     if existing and existing.content_sha256 == sha and not full:
         # content identical (e.g. only renamed / touched) -> keep embeddings
-        db.upsert_document(
-            conn, source=item.source, source_id=item.source_id, title=item.title, uri=item.uri,
-            mime=item.mime, version=item.version, sha=sha, duplicate_of=existing.duplicate_of,
-            metadata=item.metadata, seen_at=started,
-        )
+        db.upsert_document(conn, **record, duplicate_of=existing.duplicate_of)
         conn.commit()
         return "skipped"
 
     dup_of = db.find_by_sha(conn, sha, existing.id if existing else None)
-    doc_id = db.upsert_document(
-        conn, source=item.source, source_id=item.source_id, title=item.title, uri=item.uri,
-        mime=item.mime, version=item.version, sha=sha, duplicate_of=dup_of,
-        metadata=item.metadata, seen_at=started,
-    )
-    if dup_of is not None:
-        conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
+    doc_id = db.upsert_document(conn, **record, duplicate_of=dup_of)
+    if dup_of is not None or not chunks:
+        db.delete_chunks(conn, doc_id)
         conn.commit()
-        log.info("duplicate of #%d: %s <%s>", dup_of, item.source_id, item.uri)
-        return "indexed"
-
-    if not chunks:
-        conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
-        conn.commit()
-        log.warning("no text extracted: %s <%s>", item.source_id, item.uri)
+        if dup_of is not None:
+            log.info("duplicate of #%d: %s <%s>", dup_of, item.source_id, item.uri)
+        else:
+            log.warning("no text extracted: %s <%s>", item.source_id, item.uri)
         return "indexed"
 
     embeddings = embed_sync(format_document(c.embed_text, item.title) for c in chunks)
@@ -157,7 +137,7 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
         error = f"{type(e).__name__}: {e}"
         log.exception("run aborted")
     finally:
-        getattr(source, "close", lambda: None)()
+        source.close()
         db.finish_run(conn, run_id, dict(stats), error)
     return stats
 

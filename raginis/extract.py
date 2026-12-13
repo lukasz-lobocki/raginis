@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+import pypdfium2 as pdfium
 from docling.datamodel.base_models import ConversionStatus, DocumentStream, InputFormat
 from docling.document_converter import (
     DocumentConverter,
@@ -29,8 +30,7 @@ from raginis.config import settings
 
 log = logging.getLogger(__name__)
 
-DOCLING_NATIVE = {".docx", ".pptx", ".md", ".txt", ".msg"}
-SUPPORTED = DOCLING_NATIVE | {".pdf"}
+SUPPORTED = {".docx", ".pptx", ".md", ".txt", ".msg", ".pdf"}
 
 
 class ExtractionError(Exception):
@@ -69,8 +69,6 @@ def _chunker() -> HierarchicalChunker:
 
 
 def pdf_to_markdown(data: bytes) -> str:
-    import pypdfium2 as pdfium
-
     pdf = pdfium.PdfDocument(data)
     parts: list[str] = []
     try:
@@ -123,11 +121,6 @@ def to_docling_document(name: str, data: bytes) -> DoclingDocument:
         errs = "; ".join(e.error_message for e in result.errors) or str(result.status)
         raise ExtractionError(f"docling conversion failed: {errs}")
     return result.document
-
-
-def text_from_markdown(name: str, markdown: str) -> DoclingDocument:
-    """Used for sources that already provide text (Paperless-ngx 'content')."""
-    return to_docling_document(Path(name).stem + ".md", markdown.encode("utf-8"))
 
 
 # ----------------------------------------------------------------------------- chunk packing

@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from raginis.config import settings
-from raginis.sources import Payload, SourceItem
+from raginis.sources import SourceItem
 
 log = logging.getLogger(__name__)
 
@@ -33,9 +33,8 @@ class PaperlessSource:
     def __init__(self) -> None:
         if not settings.paperless_token:
             raise RuntimeError("RAGINIS_PAPERLESS_TOKEN is required")
-        self.base = settings.paperless_url.rstrip("/")
         self.client = httpx.Client(
-            base_url=self.base,
+            base_url=settings.paperless_url.rstrip("/"),
             headers={
                 "Authorization": f"Token {settings.paperless_token}",
                 "Accept": "application/json; version=9",
@@ -99,7 +98,8 @@ class PaperlessSource:
             metadata=meta,
         )
 
-    def fetch(self, item: SourceItem) -> Payload:
+    def fetch(self, item: SourceItem) -> bytes:
+        """Already OCR'd text wrapped in a small Markdown header; `item.name` ends in .md."""
         content = item.metadata.pop("_content", "")
         header = [f"# {item.title}"]
         for key in ("correspondent", "document_type", "created"):
@@ -107,7 +107,7 @@ class PaperlessSource:
                 header.append(f"- {key.replace('_', ' ')}: {item.metadata[key]}")
         if item.metadata.get("tags"):
             header.append(f"- tags: {', '.join(item.metadata['tags'])}")
-        return Payload(text="\n".join(header) + "\n\n" + content)
+        return ("\n".join(header) + "\n\n" + content).encode("utf-8")
 
     def close(self) -> None:
         self.client.close()

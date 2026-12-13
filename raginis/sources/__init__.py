@@ -16,16 +16,7 @@ class SourceItem:
     version: str  # etag / modified timestamp; change => re-index
     uri: str | None = None
     mime: str | None = None
-    size: int | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class Payload:
-    """Either raw bytes to run through the extractor, or already extracted text."""
-
-    data: bytes | None = None
-    text: str | None = None
 
 
 class Source(Protocol):
@@ -33,4 +24,8 @@ class Source(Protocol):
 
     def list(self) -> Iterator[SourceItem]: ...
 
-    def fetch(self, item: SourceItem) -> Payload: ...
+    def fetch(self, item: SourceItem) -> bytes:
+        """Raw bytes of the document named `item.name`, to be run through the extractor."""
+        ...
+
+    def close(self) -> None: ...

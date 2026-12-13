@@ -19,12 +19,20 @@ QUERY_PREFIX = "task: search result | query: "
 DOC_PREFIX = "title: {title} | text: "
 
 
-def _headers() -> dict[str, str]:
+def _client_kwargs() -> dict[str, Any]:
     return {
-        "Authorization": f"Bearer {settings.openai_api_key}",
-        "User-Agent": settings.user_agent,
-        "Content-Type": "application/json",
+        "base_url": settings.openai_base_url,
+        "headers": {
+            "Authorization": f"Bearer {settings.openai_api_key}",
+            "User-Agent": settings.user_agent,
+            "Content-Type": "application/json",
+        },
+        "timeout": settings.upstream_timeout_s,
     }
+
+
+def make_async_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(**_client_kwargs())
 
 
 def format_document(text: str, title: str | None) -> str:
@@ -54,9 +62,7 @@ def embed_sync(texts: Iterable[str]) -> list[list[float]]:
     if not texts:
         return []
     out: list[list[float]] = []
-    with httpx.Client(
-        base_url=settings.openai_base_url, headers=_headers(), timeout=settings.upstream_timeout_s
-    ) as client:
+    with httpx.Client(**_client_kwargs()) as client:
         for i in range(0, len(texts), settings.embedding_batch_size):
             batch = texts[i : i + settings.embedding_batch_size]
             r = client.post("/embeddings", json={"model": settings.embedding_model, "input": batch})
@@ -82,12 +88,6 @@ def apply_thinking_mode(body: dict[str, Any]) -> dict[str, Any]:
     kwargs["enable_thinking"] = settings.thinking == "on"
     body["chat_template_kwargs"] = kwargs
     return body
-
-
-def make_async_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(
-        base_url=settings.openai_base_url, headers=_headers(), timeout=settings.upstream_timeout_s
-    )
 
 
 async def chat(client: httpx.AsyncClient, body: dict[str, Any]) -> dict[str, Any]:
