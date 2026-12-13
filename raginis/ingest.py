@@ -5,6 +5,10 @@ Incremental by design:
   * changed version but identical text hash   -> metadata refreshed, no re-embedding
   * identical text already indexed elsewhere  -> recorded as duplicate_of, no chunks stored
   * documents no longer listed by the source  -> pruned (unless --no-prune)
+
+`--refresh-uris` is a separate mode: it crawls nothing and needs no source credentials, it only
+rewrites the citation links in `documents.uri` from the current
+RAGINIS_NEXTCLOUD_PUBLIC_URL / RAGINIS_PAPERLESS_PUBLIC_URL.
 """
 
 from __future__ import annotations
@@ -38,10 +42,47 @@ def _make_source(name: str) -> Source:
     raise ValueError(name)
 
 
+def rebuild_uri(name: str, doc: db.StoredDoc) -> str | None:
+    """Citation link of an already indexed document, rebuilt from stored data only."""
+    if name == "nextcloud":
+        from raginis.sources.nextcloud import citation_link as nc_link
+
+        fileid = doc.meta.get("fileid") or ""
+        return nc_link(fileid) if fileid else None
+    if name == "paperless":
+        from raginis.sources.paperless import citation_link as pl_link
+
+        return pl_link(doc.source_id)
+    raise ValueError(name)
+
+
+def refresh_uris(conn, name: str) -> Counter:
+    """Rewrite stored citation links from the configured public URL. Needs no source access and
+    touches neither chunks nor embeddings."""
+    stats: Counter = Counter()
+    for doc in db.iter_documents(conn, name):
+        stats["seen"] += 1
+        try:
+            uri = rebuild_uri(name, doc)
+        except Exception:
+            stats["failed"] += 1
+            log.exception("cannot rebuild link for %s #%d", name, doc.id)
+            continue
+        if uri is None:
+            stats["skipped"] += 1
+            log.debug("%s #%d: no fileid stored, link left as %s", name, doc.id, doc.uri)
+            continue
+        if db.set_document_uri(conn, doc.id, uri):
+            stats["updated"] += 1
+            log.info("%s #%d %s -> %s", name, doc.id, doc.source_id, uri)
+    conn.commit()
+    return stats
+
+
 def index_item(conn, source: Source, item: SourceItem, started: datetime, full: bool) -> str:
     existing = db.get_document(conn, item.source, item.source_id)
     if existing and not full and existing.version == item.version and item.version:
-        db.touch_document(conn, existing.id, started)
+        db.touch_document(conn, existing.id, started, item.uri)
         conn.commit()
         return "skipped"
 
@@ -73,19 +114,19 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
     if dup_of is not None:
         conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
         conn.commit()
-        log.info("duplicate of #%d: %s", dup_of, item.source_id)
+        log.info("duplicate of #%d: %s <%s>", dup_of, item.source_id, item.uri)
         return "indexed"
 
     if not chunks:
         conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
         conn.commit()
-        log.warning("no text extracted: %s", item.source_id)
+        log.warning("no text extracted: %s <%s>", item.source_id, item.uri)
         return "indexed"
 
     embeddings = embed_sync(format_document(c.embed_text, item.title) for c in chunks)
     db.replace_chunks(conn, doc_id, [(c.ord, c.heading, c.text) for c in chunks], embeddings)
     conn.commit()
-    log.info("indexed %s (%d chunks)", item.source_id, len(chunks))
+    log.info("indexed %s (%d chunks) <%s>", item.source_id, len(chunks), item.uri)
     return "indexed"
 
 
@@ -126,22 +167,34 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--source", choices=["all", "nextcloud", "paperless"], default="all")
     p.add_argument("--full", action="store_true", help="re-extract and re-embed everything")
     p.add_argument("--no-prune", action="store_true", help="keep documents missing from source")
+    p.add_argument(
+        "--refresh-uris",
+        action="store_true",
+        help="only rewrite stored citation links from RAGINIS_*_PUBLIC_URL; no crawling,"
+             " no credentials, no re-embedding",
+    )
     p.add_argument("--log-level", default=settings.log_level)
     args = p.parse_args(argv)
     logging.basicConfig(
         level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    if args.refresh_uris and (args.full or args.no_prune):
+        log.warning("--refresh-uris only rewrites links; --full / --no-prune are ignored")
 
     names = ["nextcloud", "paperless"] if args.source == "all" else [args.source]
     rc = 0
     with db.connect() as conn:
         for name in names:
             t0 = time.monotonic()
-            log.info("=== %s ===", name)
+            log.info("=== %s%s ===", name, " (refresh-uris)" if args.refresh_uris else "")
             try:
-                stats = run_source(conn, name, args.full, not args.no_prune)
+                if args.refresh_uris:
+                    stats = refresh_uris(conn, name)
+                else:
+                    stats = run_source(conn, name, args.full, not args.no_prune)
             except Exception as e:  # e.g. missing credentials
+                conn.rollback()  # keep the connection usable for the next source
                 log.error("%s: %s", name, e)
                 rc = 1
                 continue

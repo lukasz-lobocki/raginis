@@ -36,6 +36,37 @@ http://dock.lan:8081
    create a dedicated Paperless user and share only the wanted documents/tags with it.
 4. Verify: `curl -H "Authorization: Token $TOKEN" "http://dock.lan:8081/api/documents/?page_size=1"`.
 
+### Crawled address vs. cited address
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `RAGINIS_NEXTCLOUD_URL` | http://nexidi.lan | address raginis crawls over WebDAV |
+| `RAGINIS_NEXTCLOUD_PUBLIC_URL` | empty | address put into the links shown in answers |
+| `RAGINIS_PAPERLESS_URL` | http://dock.lan:8081 | address raginis queries over REST |
+| `RAGINIS_PAPERLESS_PUBLIC_URL` | empty | address put into the links shown in answers |
+
+By default the two are the same, so nothing changes when you first upgrade. Set the `*_PUBLIC_URL`
+when your browser reaches the apps through a different address than the container does — a public
+or reverse-proxy hostname, HTTPS, a VPN range, or simply the name your laptop uses:
+
+```bash
+RAGINIS_NEXTCLOUD_URL=http://nexidi.lan            # raginis -> Nextcloud, stays internal
+RAGINIS_NEXTCLOUD_PUBLIC_URL=https://cloud.example.org   # what you click in an answer
+RAGINIS_PAPERLESS_URL=http://dock.lan:8081
+RAGINIS_PAPERLESS_PUBLIC_URL=https://docs.example.org
+```
+
+Only the *base* is replaced; the paths stay `<base>/f/<fileid>` for Nextcloud and
+`<base>/documents/<id>/details` for Paperless. The link is stored per document in
+`documents.uri`, appears in the **Sources** list of every answer, in the `raginis.sources` field /
+`X-Raginis-Sources` header, and is quoted in the ingestion log (`indexed … <url>`) and in the
+server log (`source links: [1] …`).
+
+Ingestion always uses `RAGINIS_*_URL`; the public address is never contacted by raginis itself.
+After changing a public URL, restart the container and either run a normal ingestion (unchanged
+documents get their link refreshed without being downloaded) or rewrite every stored link at once
+with [`--refresh-uris`](./usage.md#refreshing-citation-links).
+
 ### OpenAI-compatible inference server
 
 http://dock.lan:4000/v1

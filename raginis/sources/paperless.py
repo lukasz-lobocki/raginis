@@ -20,6 +20,13 @@ FIELDS = (
 )
 
 
+def citation_link(document_id: str | int) -> str:
+    """Deep link to a document as shown in citations, built from RAGINIS_PAPERLESS_PUBLIC_URL.
+
+    Independent of RAGINIS_PAPERLESS_URL, which stays the address raginis queries."""
+    return f"{settings.paperless_public_base}/documents/{document_id}/details"
+
+
 class PaperlessSource:
     name = "paperless"
 
@@ -87,7 +94,7 @@ class PaperlessSource:
             title=d.get("title") or d.get("original_file_name") or f"document {d['id']}",
             name=f"paperless-{d['id']}.md",
             version=str(d.get("modified") or ""),
-            uri=f"{self.base}/documents/{d['id']}/details",
+            uri=citation_link(d["id"]),
             mime="text/markdown",
             metadata=meta,
         )
