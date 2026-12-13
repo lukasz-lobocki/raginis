@@ -5,7 +5,7 @@ keep in **Nextcloud** and **Paperless-ngx**, answered by your own OpenAI-compati
 used from **Open WebUI**. Built for a homelab: one container + PostgreSQL/pgvector, no cloud, no
 Hugging Face downloads, nothing fetched at run time.
 
-![image](docs/gemini-svg.svg)
+![image](docs/gemini-svg-read.svg)
 
 ## Features
 

@@ -17,27 +17,7 @@ downloaded at build or run time (`HF_HUB_OFFLINE=1` is set in the image as a gua
 
 ## 1. Architecture
 
-```
-┌────────────────────── docker compose "raginis" ──────────────────────┐
-│                                                                       │
-│  db (pgvector/pgvector:pg17)        raginis (ghcr.io/.../raginis)     │
-│  ┌───────────────────────┐          ┌──────────────────────────────┐  │
-│  │ documents             │◄────────►│ raginis-server  :8080        │  │
-│  │ chunks (vector(768),  │          │  GET  /v1/models             │  │
-│  │         tsvector)     │          │  POST /v1/chat/completions   │  │
-│  │ ingest_runs           │          │  GET  /v1/search, /healthz   │  │
-│  └───────────▲───────────┘          └──────────────┬───────────────┘  │
-│              │                                     │                  │
-│  ingest (profile, one-shot)                        │                  │
-│  ┌───────────┴───────────┐                         │                  │
-│  │ raginis-ingest        │                         │                  │
-│  └──┬──────────────┬─────┘                         │                  │
-└─────┼──────────────┼───────────────────────────────┼──────────────────┘
-      │ WebDAV       │ REST                          │ OpenAI API (+User-Agent)
-  Nextcloud     Paperless-ngx              dock.lan:4000 (embed-gemma, Qwen3.8-Flash)
-                                                     ▲
-                                        Open WebUI ──┘ (connection → raginis:8080/v1)
-```
+![image](gemini-svg-arch.svg)
 
 ### Ingestion pipeline (`raginis/ingest.py`)
 

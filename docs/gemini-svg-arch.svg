@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 584" width="100%" height="100%" style="background-color: #ffffff; font-family: system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7e22ce" />
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7" />
+    </marker>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  
+  <rect x="304" y="24" width="760" height="372" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4" />
+  <text x="326" y="48" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#334155">docker compose "raginis"</text>
+
+  
+  
+  <path d="M 212 322 L 332 322" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 212 432 L 434 432 Q 444 432 444 422 L 444 366" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 462 276 L 462 202" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  <path d="M 616 135 L 776 135" fill="none" stroke="#0284c7" stroke-width="2" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)" />
+
+  
+  <path d="M 902 206 L 902 460" fill="none" stroke="#7e22ce" stroke-width="1.75" stroke-dasharray="4 3" marker-end="url(#arrow-purple)" />
+
+  
+  <path d="M 1192 496 L 1028 496" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+  
+  
+  <rect x="238" y="310" width="68" height="24" rx="5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+  <text x="272" y="325.5" font-size="10.5" font-weight="600" fill="#475569" text-anchor="middle">WebDAV</text>
+
+  
+  <rect x="295" y="420" width="56" height="24" rx="5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+  <text x="323" y="435.5" font-size="10.5" font-weight="600" fill="#475569" text-anchor="middle">REST</text>
+
+  
+  <rect x="382" y="227" width="160" height="24" rx="5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+  <text x="462" y="242.5" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">ingest (profile, one-shot)</text>
+
+  
+  <rect x="646" y="123" width="100" height="24" rx="5" fill="#ffffff" stroke="#e0f2fe" stroke-width="1" />
+  <text x="696" y="138.5" font-size="10" font-weight="600" fill="#0284c7" text-anchor="middle">hybrid search</text>
+
+  
+  <rect x="822" y="321" width="160" height="24" rx="5" fill="#ffffff" stroke="#f3e8ff" stroke-width="1" />
+  <text x="902" y="336.5" font-size="10" font-weight="600" fill="#7e22ce" text-anchor="middle">OpenAI API (+User-Agent)</text>
+
+  
+  <rect x="1056" y="484" width="108" height="24" rx="5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+  <text x="1110" y="499.5" font-size="9.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#334155" text-anchor="middle">raginis:8080/v1</text>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="328" y="68" width="288" height="134" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5" />
+    <text x="472" y="88" font-size="11.5" font-weight="700" fill="#14532d" text-anchor="middle">db</text>
+    <text x="472" y="102" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#15803d" text-anchor="middle">pgvector/pgvector:pg17</text>
+
+    <rect x="342" y="110" width="260" height="82" rx="6" fill="#ffffff" stroke="#86efac" stroke-width="1" />
+    <text x="354" y="129" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#14532d">documents</text>
+    <text x="354" y="152" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#14532d">chunks (vector(768), tsvector)</text>
+    <text x="354" y="175" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#14532d">ingest_runs</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="776" y="68" width="252" height="138" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+    <text x="902" y="88" font-size="11.5" font-weight="700" fill="#1e3a8a" text-anchor="middle">raginis</text>
+    <text x="902" y="102" font-size="9.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#1d4ed8" text-anchor="middle">ghcr.io/.../raginis</text>
+
+    <rect x="790" y="110" width="224" height="86" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1" />
+    <text x="902" y="127" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#1e3a8a" text-anchor="middle">raginis-server  :8080</text>
+    <text x="802" y="146" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#1e40af">GET  /v1/models</text>
+    <text x="802" y="164" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#1e40af">POST /v1/chat/completions</text>
+    <text x="802" y="182" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#1e40af">GET  /v1/search, /healthz</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="332" y="276" width="252" height="90" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+    <text x="458" y="326" font-size="12" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#1e3a8a" text-anchor="middle">raginis-ingest</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="28" y="294" width="184" height="56" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+    <text x="120" y="327" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="middle">Nextcloud</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="28" y="404" width="184" height="56" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+    <text x="120" y="437" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="middle">Paperless-ngx</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="776" y="460" width="252" height="72" rx="8" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5" />
+    <text x="902" y="488" font-size="12.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#3b0764" text-anchor="middle">dock.lan:4000</text>
+    <text x="902" y="511" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#6b21a8" text-anchor="middle">(embed-gemma, Qwen3.8-Flash)</text>
+  </g>
+
+  
+  <g filter="url(#shadow)">
+    <rect x="1192" y="460" width="220" height="72" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+    <text x="1302" y="501" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="middle">Open WebUI</text>
+  </g>
+</svg>
