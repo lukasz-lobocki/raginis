@@ -34,6 +34,23 @@ class DocRecord:
     duplicate_of: int | None
 
 
+@dataclass
+class StoredDoc:
+    """An indexed document row, enough to rebuild its citation link without a source."""
+
+    id: int
+    source_id: str
+    uri: str | None
+    metadata: Any
+
+    @property
+    def meta(self) -> dict[str, Any]:
+        """jsonb arrives as a dict; tolerate a raw string just in case."""
+        if isinstance(self.metadata, str):
+            return json.loads(self.metadata)
+        return self.metadata or {}
+
+
 # ---------------------------------------------------------------- ingestion side
 
 
@@ -56,8 +73,31 @@ def find_by_sha(conn: psycopg.Connection, sha: str, exclude_id: int | None) -> i
     return row["id"] if row else None
 
 
-def touch_document(conn: psycopg.Connection, doc_id: int, started: datetime) -> None:
-    conn.execute("UPDATE documents SET last_seen_at=%s WHERE id=%s", (started, doc_id))
+def touch_document(
+    conn: psycopg.Connection, doc_id: int, started: datetime, uri: str | None
+) -> None:
+    """Mark a skipped document as seen and keep its citation link current, so a change of
+    RAGINIS_*_PUBLIC_URL takes effect on the next run without re-extracting anything."""
+    conn.execute(
+        "UPDATE documents SET last_seen_at=%s, uri=%s WHERE id=%s", (started, uri, doc_id)
+    )
+
+
+def iter_documents(conn: psycopg.Connection, source: str) -> list[StoredDoc]:
+    """All indexed documents of one source, for an offline link refresh."""
+    rows = conn.execute(
+        "SELECT id, source_id, uri, metadata FROM documents WHERE source=%s ORDER BY id",
+        (source,),
+    ).fetchall()
+    return [StoredDoc(**r) for r in rows]
+
+
+def set_document_uri(conn: psycopg.Connection, doc_id: int, uri: str | None) -> bool:
+    """Store a rebuilt citation link; returns True when it actually differed."""
+    cur = conn.execute(
+        "UPDATE documents SET uri=%s WHERE id=%s AND uri IS DISTINCT FROM %s", (uri, doc_id, uri)
+    )
+    return cur.rowcount > 0
 
 
 def upsert_document(

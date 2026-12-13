@@ -50,14 +50,16 @@ class Settings(BaseSettings):
     chunk_overlap_chars: int = 150
 
     # --- Nextcloud -----------------------------------------------------------
-    nextcloud_url: str = "http://nexidi.lan"
+    nextcloud_url: str = "http://nexidi.lan"  # address raginis crawls over WebDAV
+    nextcloud_public_url: str = ""  # address cited in links; "" = nextcloud_url
     nextcloud_user: str = ""
     nextcloud_password: str = ""  # use an app password
     nextcloud_folders: list[str] = Field(default_factory=lambda: ["/"])
     nextcloud_exclude: list[str] = Field(default_factory=list)  # path prefixes to skip
 
     # --- Paperless-ngx -------------------------------------------------------
-    paperless_url: str = "http://dock.lan:8081"
+    paperless_url: str = "http://dock.lan:8081"  # address raginis queries over REST
+    paperless_public_url: str = ""  # address cited in links; "" = paperless_url
     paperless_token: str = ""
     paperless_page_size: int = 100
 
@@ -67,6 +69,17 @@ class Settings(BaseSettings):
     )
     max_file_bytes: int = 100 * 1024 * 1024
     log_level: str = "INFO"
+
+    # --- citation link bases ---------------------------------------------------
+    @property
+    def nextcloud_public_base(self) -> str:
+        """Base of the Nextcloud links shown to the user; falls back to the crawled address."""
+        return (self.nextcloud_public_url or self.nextcloud_url).rstrip("/")
+
+    @property
+    def paperless_public_base(self) -> str:
+        """Base of the Paperless links shown to the user; falls back to the queried address."""
+        return (self.paperless_public_url or self.paperless_url).rstrip("/")
 
 
 settings = Settings()

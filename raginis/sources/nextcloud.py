@@ -27,6 +27,13 @@ PROPFIND_BODY = """<?xml version="1.0"?>
 </d:propfind>"""
 
 
+def citation_link(fileid: str) -> str:
+    """Deep link to a file as shown in citations, built from RAGINIS_NEXTCLOUD_PUBLIC_URL.
+
+    Independent of RAGINIS_NEXTCLOUD_URL, which stays the address raginis crawls."""
+    return f"{settings.nextcloud_public_base}/f/{fileid}"
+
+
 class NextcloudSource:
     name = "nextcloud"
 
@@ -114,7 +121,7 @@ class NextcloudSource:
                 title=PurePosixPath(path).name,
                 name=PurePosixPath(path).name,
                 version=etag or prop.findtext("d:getlastmodified", default="", namespaces=NS),
-                uri=f"{self.base}/f/{fileid}" if fileid else None,
+                uri=citation_link(fileid) if fileid else None,
                 mime=prop.findtext("d:getcontenttype", default=None, namespaces=NS),
                 size=size,
                 metadata={

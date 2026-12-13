@@ -13,6 +13,7 @@ scripts/ingest-nextcloud.sh             # only Nextcloud
 scripts/ingest-paperless.sh             # only Paperless
 scripts/ingest.sh --full                # re-extract and re-embed everything
 scripts/ingest.sh --no-prune            # do not delete documents missing from the source
+scripts/ingest.sh --refresh-uris        # only rewrite stored citation links, no crawling
 scripts/ingest.sh --log-level DEBUG
 ```
 
@@ -30,6 +31,29 @@ What "incremental" means on each run:
 | unsupported / oversize / scanned-without-text | skipped with a warning, counted as `failed` |
 
 Exit code is non-zero if any document failed, so timers/cron can alert on it.
+
+### Refreshing citation links
+
+The address cited in answers comes from `RAGINIS_NEXTCLOUD_PUBLIC_URL` /
+`RAGINIS_PAPERLESS_PUBLIC_URL` (see
+[configuration](./configuration.md#crawled-address-vs-cited-address)). It is stored per document,
+so changing it needs the stored links to be rewritten:
+
+```bash
+scripts/ingest.sh --refresh-uris                    # both sources
+scripts/ingest.sh --source paperless --refresh-uris # one source
+```
+
+This is a separate mode: it reads `documents` and rebuilds every link from data already in the
+index (`metadata->>'fileid'` for Nextcloud, the document id for Paperless). Nothing is crawled or
+downloaded, no source credentials are needed, and chunks, embeddings and `last_seen_at` are left
+untouched — pruning therefore cannot delete anything. Only rows whose link really differs are
+updated, each one logged as `nextcloud #123 /Documents/invoice.pdf -> https://…/f/4242`, and the
+run ends with a summary such as `{'seen': 412, 'updated': 407}`.
+
+A plain incremental run also refreshes links (including for documents skipped as unchanged), so
+`--refresh-uris` matters mainly when you want the new links *without* contacting the sources.
+Nextcloud files indexed without a `fileid` keep their old value and are counted as `skipped`.
 
 ### Scheduling
 
@@ -57,6 +81,9 @@ GROUP BY 1,2 ORDER BY 3 DESC LIMIT 20;
 SELECT d.source, d.source_id, p.source, p.source_id FROM documents d JOIN documents p ON p.id=d.duplicate_of;
 -- force re-index of one document on the next run
 UPDATE documents SET version='' WHERE source='nextcloud' AND source_id='/Documents/contract.pdf';
+-- which addresses the citations point at
+SELECT source, regexp_replace(uri, '/(f|documents)/.*$', '') AS base, count(*)
+FROM documents GROUP BY 1,2 ORDER BY 3 DESC;
 ```
 
 ## 2. Asking questions
@@ -66,7 +93,8 @@ In Open WebUI pick the **raginis** model and chat normally. Each turn:
 1. your latest message is used as the retrieval query,
 2. the best passages are shown to the model with numbered labels,
 3. the answer cites `[n]` and ends with a **Sources** list whose titles link straight to the file
-   in Nextcloud (`/f/<fileid>`) or the document in Paperless (`/documents/<id>/details`).
+   in Nextcloud (`/f/<fileid>`) or the document in Paperless (`/documents/<id>/details`), at the
+   address from `RAGINIS_*_PUBLIC_URL` when set.
 
 Tips:
 
@@ -100,6 +128,7 @@ the `X-Raginis-Sources` response header. `GET /v1/search?q=…&k=5` returns raw 
 | Pin a version | `RAGINIS_TAG=0.1.0` in `.env` |
 | Logs | `docker compose logs -f raginis` |
 | Rebuild index after changing chunking/embedding settings | `scripts/ingest.sh --full` |
+| Apply a changed `RAGINIS_*_PUBLIC_URL` to already-indexed documents | `scripts/ingest.sh --refresh-uris` |
 | Backup | `docker compose exec -T db pg_dump -U raginis raginis | gzip > raginis.sql.gz` |
 | Wipe and start over | `docker compose down -v && docker compose up -d && scripts/ingest.sh` |
 
@@ -111,6 +140,7 @@ the `X-Raginis-Sources` response header. `GET /v1/search?q=…&k=5` returns raw 
 | `401 invalid api key` | `RAGINIS_API_KEY` is set; put the same value in the Open WebUI connection. |
 | `embedding dimension X != configured 768` | wrong embedding model on the gateway; fix `RAGINIS_EMBEDDING_MODEL` or the gateway alias. |
 | Ingest: `RAGINIS_NEXTCLOUD_USER / PASSWORD are required` | fill `.env`; the compose `ingest` service reads it via `env_file`. |
+| Links in answers point at an address your browser cannot open | set `RAGINIS_NEXTCLOUD_PUBLIC_URL` / `RAGINIS_PAPERLESS_PUBLIC_URL`, restart, then `scripts/ingest.sh --refresh-uris`. |
 | Ingest: `401` from Nextcloud | app password revoked / 2FA — create a new app password. |
 | `PDF has no extractable text layer` | scanned PDF; raginis runs no OCR by design. Store scans in Paperless (its OCR text is indexed) or pre-OCR with `ocrmypdf`. |
 | Answers ignore the documents | run `scripts/search.sh` to confirm hits; raise `RAGINIS_TOP_K`; set `RAGINIS_FTS_CONFIG` to your language; check the Open WebUI model has no competing system prompt/knowledge attached. |
