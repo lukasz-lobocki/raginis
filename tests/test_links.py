@@ -51,6 +51,41 @@ def _items(source: NextcloudSource, body: str = NC_PROPFIND):
     return list(source.list())
 
 
+def test_nextcloud_exclude_glob_matches_nested_directory_and_descendants(nc_settings, monkeypatch):
+    monkeypatch.setattr(settings, "nextcloud_exclude", ["**/bak/**"])
+    src = NextcloudSource()
+    try:
+        assert src._is_excluded("/Documents/Work/bak")
+        assert src._is_excluded("/Documents/Work/bak/old/file.pdf")
+        assert not src._is_excluded("/Documents/Work/backup/file.pdf")
+        requested = []
+        src._propfind = lambda path: requested.append(path) or ET.Element("multistatus")
+        assert list(src._walk("/Documents/Work/bak", set())) == []
+        assert requested == []
+    finally:
+        src.close()
+
+
+def test_nextcloud_exclude_glob_star_matches_one_path_component(nc_settings, monkeypatch):
+    monkeypatch.setattr(settings, "nextcloud_exclude", ["*/bak/*"])
+    src = NextcloudSource()
+    try:
+        assert src._is_excluded("/Documents/bak/file.pdf")
+        assert not src._is_excluded("/Documents/Work/bak/file.pdf")
+    finally:
+        src.close()
+
+
+def test_nextcloud_exclude_plain_path_keeps_prefix_behavior(nc_settings, monkeypatch):
+    monkeypatch.setattr(settings, "nextcloud_exclude", ["/Photos"])
+    src = NextcloudSource()
+    try:
+        assert src._is_excluded("/Photos/2025/image.jpg")
+        assert not src._is_excluded("/Photographs/image.jpg")
+    finally:
+        src.close()
+
+
 # --- the crawled address -------------------------------------------------------
 
 
