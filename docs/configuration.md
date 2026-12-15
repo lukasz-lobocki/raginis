@@ -20,9 +20,14 @@ http://nexidi.lan
    |----------|---------|--------|
    | `RAGINIS_NEXTCLOUD_FOLDERS` | ["/"] | everything the user can see |
    | `RAGINIS_NEXTCLOUD_FOLDERS` | ["/Documents","/Scans"] | or a subset |
-   | `RAGINIS_NEXTCLOUD_EXCLUDE` | ["/Photos","/Talk","/Documents/Archive"] | |
+   | `RAGINIS_NEXTCLOUD_EXCLUDE` | [] | path prefixes or glob patterns to skip |
 
    Shares received from other users appear under the user's root and are indexed too, **unless excluded**.
+   Plain paths such as `/Photos` exclude that folder and everything beneath it. Entries containing
+   glob syntax use slash-separated matching: `*` and `?` match within one path component, while
+   `**` can span components. For example, `["**/bak/**"]` excludes every folder named `bak` and
+   its entire subtree, regardless of depth. Use `/` as the separator; backslashes are not path
+   separators.
 5. Verify: `curl -u USER:APP_PASSWORD -X PROPFIND -H "Depth: 0" http://nexidi.lan/remote.php/dav/files/USER/`
    must return HTTP 207.
 

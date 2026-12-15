@@ -3,9 +3,11 @@ extraction; nothing is written to disk."""
 
 from __future__ import annotations
 
+import fnmatch
 import logging
 import posixpath
 from collections.abc import Iterator
+from functools import lru_cache
 from pathlib import PurePosixPath
 from urllib.parse import quote, unquote, urlsplit
 from xml.etree import ElementTree as ET
@@ -56,6 +58,37 @@ class NextcloudSource:
         path = "/" + path.strip("/")
         return path if path == "/" else path + "/"
 
+    @staticmethod
+    def _glob_matches(path: str, pattern: str) -> bool:
+        path_parts = tuple(path.strip("/").split("/")) if path != "/" else ()
+        pattern_parts = tuple(pattern.strip("/").split("/")) if pattern != "/" else ()
+
+        @lru_cache
+        def match(pattern_index: int, path_index: int) -> bool:
+            if pattern_index == len(pattern_parts):
+                return path_index == len(path_parts)
+            part = pattern_parts[pattern_index]
+            if part == "**":
+                return match(pattern_index + 1, path_index) or (
+                    path_index < len(path_parts) and match(pattern_index, path_index + 1)
+                )
+            return (
+                path_index < len(path_parts)
+                and fnmatch.fnmatchcase(path_parts[path_index], part)
+                and match(pattern_index + 1, path_index + 1)
+            )
+
+        return match(0, 0)
+
+    def _is_excluded(self, path: str) -> bool:
+        normalized = self._norm(path)
+        return any(
+            self._glob_matches(normalized, exclude)
+            if any(char in exclude for char in "*?[")
+            else normalized.startswith(exclude)
+            for exclude in self.exclude
+        )
+
     def _dav_url(self, path: str) -> str:
         return self.dav_root + quote(path, safe="/")
 
@@ -83,7 +116,7 @@ class NextcloudSource:
             yield from self._walk(self._norm(folder).rstrip("/") or "/", seen)
 
     def _walk(self, folder: str, seen: set[str]) -> Iterator[SourceItem]:
-        if any(self._norm(folder).startswith(ex) for ex in self.exclude):
+        if self._is_excluded(folder):
             return
         try:
             tree = self._propfind(folder)
@@ -102,6 +135,8 @@ class NextcloudSource:
             is_dir = prop.find("d:resourcetype/d:collection", NS) is not None
             if is_dir:
                 subfolders.append(path)
+                continue
+            if self._is_excluded(path):
                 continue
             seen.add(path)
             p = PurePosixPath(path)

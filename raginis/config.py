@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     nextcloud_user: str = ""
     nextcloud_password: str = ""  # use an app password
     nextcloud_folders: list[str] = Field(default_factory=lambda: ["/"])
-    nextcloud_exclude: list[str] = Field(default_factory=list)  # path prefixes to skip
+    nextcloud_exclude: list[str] = Field(default_factory=list)  # path prefixes or globs to skip
 
     # --- Paperless-ngx -------------------------------------------------------
     paperless_url: str = "http://dock.lan:8081"  # address raginis queries over REST
