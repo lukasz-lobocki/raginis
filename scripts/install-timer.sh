@@ -11,7 +11,7 @@ After=docker.service
 Requires=docker.service
 
 [Service]
-Type=oneshot
+Type=simple
 WorkingDirectory=${REPO}
 ExecStart=${REPO}/scripts/ingest.sh
 UNIT
