@@ -12,7 +12,7 @@ Single-user, self-hosted **RAG** (retrieval-augmented generation). Ask questions
 
 * **Sources**: Nextcloud folders (WebDAV, incremental via ETags) and Paperless-ngx (REST API,
   uses Paperless' already-OCR'd text — scanned PDFs just work).
-* **Formats**: `.msg`, `.pdf`, `.docx`, `.pptx`, `.txt`, `.md` — parsed and chunked with
+* **Formats**: `.msg`, `.eml`, `.pdf`, `.docx`, `.pptx`, `.txt`, `.md` — parsed and chunked with
   [Docling](https://docling-project.github.io/docling) (`docling-slim`, model-free backends);
   PDF text layers via pypdfium2. No OCR, no layout models, no torch.
 * **Embeddings**: `embed-gemma:300m` (768-d) through your OpenAI-compatible server, using the

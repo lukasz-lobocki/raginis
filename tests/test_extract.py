@@ -69,6 +69,30 @@ def _msg() -> bytes:
     return (Path(__file__).parent / "fixtures" / "no-attachments.msg").read_bytes()
 
 
+def _eml() -> bytes:
+    from email.message import EmailMessage
+
+    m = EmailMessage()
+    m["Subject"] = "Weekly sync"
+    m["From"] = "alice@neverland.com"
+    m["To"] = "bob@neverland.com"
+    m.set_content("Let's meet on Tuesday to review the raginis rollout plan.")
+    return m.as_bytes()
+
+
+def _eml_latin1() -> bytes:
+    # Legacy charset: body declared as ISO-8859-1 with a non-ASCII character.
+    headers = (
+        b"Subject: Spotkanie\r\n"
+        b"From: alice@neverland.com\r\n"
+        b"To: bob@neverland.com\r\n"
+        b"Content-Type: text/plain; charset=iso-8859-2\r\n"
+        b"\r\n"
+    )
+    body = "Zażółć gęślą jaźń".encode("iso-8859-2")
+    return headers + body
+
+
 @pytest.mark.parametrize(
     "name,data,needle",
     [
@@ -77,6 +101,7 @@ def _msg() -> bytes:
         ("notes.md", b"# Notes\n\nBuy milk and **eggs**.\n", "milk"),
         ("plain.txt", b"just a plain text file\n\nwith two paragraphs", "plain text"),
         ("mail.msg", _msg(), "peterpan@neverland.com"),
+        ("mail.eml", _eml(), "raginis rollout"),
         ("doc.pdf", _pdf(), "PDF text layer"),
     ],
 )
@@ -98,6 +123,12 @@ def test_pdf_without_text_layer_raises():
     assert pdf_to_markdown(buf.getvalue()) == ""
     with pytest.raises(ExtractionError):
         extract_chunks("blank.pdf", buf.getvalue())
+
+
+def test_eml_legacy_charset_is_decoded():
+    chunks = extract_chunks("mail.eml", _eml_latin1(), title="T")
+    joined = " ".join(c.text for c in chunks)
+    assert "Zażółć gęślą jaźń" in joined
 
 
 def test_unsupported_extension():

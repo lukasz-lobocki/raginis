@@ -26,7 +26,7 @@ downloaded at build or run time (`HF_HUB_OFFLINE=1` is set in the image as a gua
 2. **Skip** – if `(source, source_id)` exists with the same version, nothing is fetched.
 3. **Fetch** – Nextcloud files are streamed into memory (never written to disk);
    Paperless returns its already-OCR'd `content` text. No copies of files are kept anywhere.
-4. **Convert** – Docling (`docling-slim`) turns DOCX/PPTX/MD/TXT/MSG into a `DoclingDocument`
+4. **Convert** – Docling (`docling-slim`) turns DOCX/PPTX/MD/TXT/MSG/EML into a `DoclingDocument`
    with its model-free `SimplePipeline`. PDFs: pypdfium2 extracts the text layer per page which is
    wrapped as Markdown (`## Page n`) and handed to the same Docling path. Paperless text is
    prefixed with a small Markdown header (title, correspondent, tags, date) so the metadata is

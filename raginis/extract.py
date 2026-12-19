@@ -1,12 +1,15 @@
 """Document -> DoclingDocument -> packed text chunks.
 
-Everything here runs offline. Docling's model-free SimplePipeline handles DOCX/PPTX/MD/TXT and
-Outlook .msg; PDF text layers are read with pypdfium2 (no layout/OCR models) and converted to
-Markdown before being handed to Docling so that chunking is uniform across all formats.
+Everything here runs offline. Docling's model-free SimplePipeline handles DOCX/PPTX/MD/TXT,
+Outlook .msg and RFC 822 .eml; PDF text layers are read with pypdfium2 (no layout/OCR models)
+and converted to Markdown before being handed to Docling so that chunking is uniform across
+all formats.
 """
 
 from __future__ import annotations
 
+import email.generator
+import email.policy
 import io
 import logging
 import re
@@ -30,7 +33,7 @@ from raginis.config import settings
 
 log = logging.getLogger(__name__)
 
-SUPPORTED = {".docx", ".pptx", ".md", ".txt", ".msg", ".pdf"}
+SUPPORTED = {".docx", ".pptx", ".md", ".txt", ".msg", ".eml", ".pdf"}
 
 
 class ExtractionError(Exception):
@@ -86,6 +89,46 @@ def pdf_to_markdown(data: bytes) -> str:
     return "\n\n".join(parts)
 
 
+# ----------------------------------------------------------------------------- email
+
+
+def eml_to_utf8(data: bytes) -> bytes:
+    """Best-effort normalisation of an RFC 822 message to UTF-8.
+
+    RFC 5322 allows legacy charsets (ISO-8859-1, windows-1250, ...); Docling's email backend
+    expects UTF-8. Try the charset declared in Content-Type first, then UTF-8 strict, then
+    UTF-8 with replacement — never raises.
+    """
+    try:
+        msg = email.message_from_bytes(data, policy=email.policy.default)
+        charset = msg.get_param("charset", header="content-type")
+    except Exception:
+        charset = None
+    if charset:
+        try:
+            # decode the raw bytes ourselves: the policy parser may already have lossily
+            # decoded the body using a different (default) charset
+            decoded = data.decode(charset)
+        except (LookupError, UnicodeDecodeError):
+            pass
+        else:
+            # re-parse with compat32 and drop the now-stale charset header so the body
+            # serialises as plain UTF-8 (the default policy would drop non-ASCII)
+            try:
+                msg = email.message_from_string(decoded, policy=email.policy.compat32)
+                if "content-type" in msg:
+                    del msg["content-type"]
+                buf = io.StringIO()
+                email.generator.Generator(buf).flatten(msg)
+                return buf.getvalue().encode("utf-8")
+            except Exception:
+                pass
+    try:
+        return data.decode("utf-8").encode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("utf-8", errors="replace").encode("utf-8")
+
+
 def _normalise_pdf_text(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     # pdfium emits one newline per visual line; keep blank lines as paragraph breaks and
@@ -114,6 +157,8 @@ def to_docling_document(name: str, data: bytes) -> DoclingDocument:
     elif ext == ".txt":
         # Docling maps .txt onto its Markdown backend; make sure it is valid UTF-8 first.
         data = data.decode("utf-8", errors="replace").encode("utf-8")
+    elif ext == ".eml":
+        data = eml_to_utf8(data)
     result = _converter().convert(
         DocumentStream(name=name, stream=io.BytesIO(data)), raises_on_error=False
     )

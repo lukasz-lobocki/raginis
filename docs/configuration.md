@@ -181,13 +181,14 @@ rebuild everything.
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `RAGINIS_EXTENSIONS` | [".msg",".pdf",".docx",".pptx",".txt",".md"] | |
+| `RAGINIS_EXTENSIONS` | [".msg",".eml",".pdf",".docx",".pptx",".txt",".md"] | |
 | `RAGINIS_MAX_FILE_BYTES` | 104857600 | skip Nextcloud files above 100 MiB
 | `RAGINIS_PAPERLESS_PAGE_SIZE` | 100 | |
 | `RAGINIS_LOG_LEVEL` | INFO | |
 
-Formats supported out of the box: `.msg` (Outlook; body + headers via Docling's email backend),
+Formats supported out of the box: `.msg` (Outlook) and `.eml` (RFC 822; body + headers via
+Docling's email backend, legacy charsets decoded best-effort to UTF-8),
 `.pdf` (text layer only — scanned PDFs without text are skipped with a warning; put scans in
 Paperless, whose OCR text is used), `.docx`, `.pptx`, `.txt`, `.md`. Docling can also parse
-`.eml`, `.html`, `.xlsx`, `.csv` — add the extension to `RAGINIS_EXTENSIONS` and the matching
+`.html`, `.xlsx`, `.csv` — add the extension to `RAGINIS_EXTENSIONS` and the matching
 `docling-slim[...]` extra to `pyproject.toml` / allowed formats in `raginis/extract.py`.

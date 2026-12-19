@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     # --- ingestion -----------------------------------------------------------
     extensions: list[str] = Field(
-        default_factory=lambda: [".msg", ".pdf", ".docx", ".pptx", ".txt", ".md"]
+        default_factory=lambda: [".msg", ".eml", ".pdf", ".docx", ".pptx", ".txt", ".md"]
     )
     max_file_bytes: int = 100 * 1024 * 1024
     log_level: str = "INFO"
