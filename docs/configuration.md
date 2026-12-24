@@ -136,6 +136,12 @@ schema, recreating the `chunks` table, and `scripts/ingest.sh --full`.
 | `RAGINIS_PUBLISH_PORT` | 8080 | host port |
 | `RAGINIS_SERVED_MODEL_ID` | raginis | name of served model |
 | `RAGINIS_API_KEY` | empty | No auth (LAN only!), otherwise a bearer token |
+| `RAGINIS_TOOL_MAX_LIMIT` | 50 | largest `k` / `limit` accepted on the read-only `/v1/search`, `/v1/documents`, `/v1/related`, `/v1/stats` |
+| `RAGINIS_TOOL_DEFAULT_CHARS` | 4000 | per-passage character cap on those endpoints when the client sends none |
+
+Those four extra endpoints (`/v1/documents`, `/v1/documents/{id}`, `/v1/related`, `/v1/stats`, plus
+the `source` / `max_chars` parameters on `/v1/search`) are read-only and use the same bearer token;
+they back the [Open WebUI Tool plugin](openwebui-tool.md).
 
 ### Open WebUI
 
@@ -154,6 +160,10 @@ http://dock.lan:3000
 4. **Workspace → Models → raginis** (optional): description, default *System Prompt* left empty
    (raginis injects its own), disable *Web Search* and *Knowledge* so context is not doubled.
 5. Start a new chat, pick **raginis**, ask a question about your documents.
+6. Optional — let the model query the index itself instead of only receiving injected passages:
+   **Admin Panel → Functions → + → Tool**, paste `integrations/openwebui/raginis_tool.py`, set its
+   `base_url` valve, and allow private addresses with `ENABLE_LOCAL_WEB_FETCH=true`. Details in
+   [openwebui-tool.md](openwebui-tool.md).
 
 ## 4. Retrieval tuning
 

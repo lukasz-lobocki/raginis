@@ -25,7 +25,7 @@ from raginis import db
 from raginis.config import settings
 from raginis.extract import ExtractionError, extract_chunks
 from raginis.llm import embed_sync, format_document
-from raginis.sources import Source, SourceItem, nextcloud, paperless
+from raginis.sources import SOURCE_NAMES, Source, SourceItem, nextcloud, paperless
 
 log = logging.getLogger("raginis.ingest")
 
@@ -144,7 +144,7 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="raginis-ingest", description=__doc__.split("\n")[0])
-    p.add_argument("--source", choices=["all", "nextcloud", "paperless"], default="all")
+    p.add_argument("--source", choices=["all", *SOURCE_NAMES], default="all")
     p.add_argument("--full", action="store_true", help="re-extract and re-embed everything")
     p.add_argument("--no-prune", action="store_true", help="keep documents missing from source")
     p.add_argument(

@@ -101,6 +101,8 @@ Tips:
 * Ask specific questions ("What is the policy number of the car insurance?") — the query is
   embedded as-is.
 * Follow-up questions should repeat the key terms; only the last user message is retrieved for.
+* Want the model to search on its own, read a whole document or check what is indexed at all?
+  Install the Tool plugin — see [openwebui-tool.md](openwebui-tool.md).
 * Append `/think` to a message to let Qwen3 reason step by step for that turn (when
   `RAGINIS_THINKING=off`), or `/no_think` when it is `on`.
 * If the model says the context does not contain the answer, try `scripts/search.sh "…"` to see

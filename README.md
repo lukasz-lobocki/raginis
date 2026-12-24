@@ -21,6 +21,9 @@ Single-user, self-hosted **RAG** (retrieval-augmented generation). Ask questions
 * **Chat**: an OpenAI-compatible `/v1` proxy — add it to Open WebUI as a connection and pick the
   `raginis` model. Retrieved passages are injected as a system prompt; Qwen3 *thinking mode* is
   switched off by default (`RAGINIS_THINKING`).
+* **Tool calling**: an Open WebUI Tool plugin lets the model search, browse the index, read a whole
+  document, find related material and check ingestion on demand — over the same pgvector index,
+  through the raginis API ([guide](docs/openwebui-tool.md)).
 * **No duplicated files**: raginis only stores chunk text + embeddings + metadata and deep links
   back to Nextcloud / Paperless. Unchanged documents are skipped, identical content across
   sources is indexed once.
@@ -52,6 +55,7 @@ Model **raginis** appears in the model picker.
 | [Implementation](docs/implementation.md) | Architecture, deployment step by step, building the image, CI/CD to GHCR |
 | [Configuration](docs/configuration.md) | Every setting, source credentials, Open WebUI wiring, tuning |
 | [Usage](docs/usage.md) | Ingestion & scheduling, asking questions, inspecting the index, troubleshooting |
+| [Open WebUI tool](docs/openwebui-tool.md) | Let the model call search / read documents / check the index itself |
 
 ## Repository layout
 
@@ -64,6 +68,8 @@ raginis/            Python package
   llm.py            embeddings / chat client with User-Agent
   retrieval.py      hybrid search + prompt building
   server.py         raginis-server (FastAPI, OpenAI-compatible)
+integrations/
+  openwebui/        raginis_tool.py — Open WebUI Tool plugin (sandbox-safe)
 db/init/            PostgreSQL schema (auto-applied on first start)
 scripts/            ingest.sh, status.sh, search.sh, install-timer.sh
 docker-compose.yml  db + raginis + ingest (profile)

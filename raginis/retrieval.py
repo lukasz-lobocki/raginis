@@ -29,15 +29,19 @@ def rrf(*rankings: list[Hit]) -> list[Hit]:
 
 
 async def retrieve(
-    conn: psycopg.AsyncConnection, http: httpx.AsyncClient, query: str, k: int | None = None
+    conn: psycopg.AsyncConnection,
+    http: httpx.AsyncClient,
+    query: str,
+    k: int | None = None,
+    source: str | None = None,
 ) -> list[Hit]:
     k = k or settings.top_k
     emb = await embed_query(http, query)
-    vec = await db.vector_search(conn, emb, settings.candidate_k)
+    vec = await db.vector_search(conn, emb, settings.candidate_k, source)
     vec = [h for h in vec if h.score >= settings.min_similarity]
     if not settings.hybrid:
         return vec[:k]
-    txt = await db.text_search(conn, query, settings.candidate_k)
+    txt = await db.text_search(conn, query, settings.candidate_k, source)
     return rrf(vec, txt)[:k]
 
 

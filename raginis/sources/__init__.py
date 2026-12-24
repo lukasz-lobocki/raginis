@@ -4,6 +4,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+# Names stored in documents.source; the API validates filters against these.
+SOURCE_NAMES: tuple[str, ...] = ("nextcloud", "paperless")
+
 
 @dataclass
 class SourceItem:

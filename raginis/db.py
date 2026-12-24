@@ -202,23 +202,27 @@ _HIT_COLS = (
 )
 
 
-async def vector_search(conn: psycopg.AsyncConnection, emb: list[float], k: int) -> list[Hit]:
+async def vector_search(
+    conn: psycopg.AsyncConnection, emb: list[float], k: int, source: str | None = None
+) -> list[Hit]:
     rows = await (
         await conn.execute(
             f"""
             SELECT {_HIT_COLS}, 1 - (c.embedding <=> %s::vector) AS score
             FROM chunks c JOIN documents d ON d.id = c.document_id
-            WHERE d.duplicate_of IS NULL
+            WHERE d.duplicate_of IS NULL AND (%s::text IS NULL OR d.source = %s)
             ORDER BY c.embedding <=> %s::vector
             LIMIT %s
             """,
-            (emb, emb, k),
+            (emb, source, source, emb, k),
         )
     ).fetchall()
     return [Hit(**r) for r in rows]
 
 
-async def text_search(conn: psycopg.AsyncConnection, query: str, k: int) -> list[Hit]:
+async def text_search(
+    conn: psycopg.AsyncConnection, query: str, k: int, source: str | None = None
+) -> list[Hit]:
     rows = await (
         await conn.execute(
             f"""
@@ -226,13 +230,210 @@ async def text_search(conn: psycopg.AsyncConnection, query: str, k: int) -> list
             FROM chunks c JOIN documents d ON d.id = c.document_id,
                  websearch_to_tsquery(%s, %s) q
             WHERE d.duplicate_of IS NULL AND c.tsv @@ q
+              AND (%s::text IS NULL OR d.source = %s)
             ORDER BY score DESC
             LIMIT %s
             """,
-            (settings.fts_config, query, k),
+            (settings.fts_config, query, source, source, k),
         )
     ).fetchall()
     return [Hit(**r) for r in rows]
+
+
+# ---------------------------------------------------------------- tool / browse side
+# Read-only queries backing GET /v1/documents, /v1/related and /v1/stats. Values are always
+# passed as parameters; limits are clamped by the caller (server.py).
+
+
+@dataclass
+class DocumentRow:
+    id: int
+    source: str
+    source_id: str
+    title: str | None
+    uri: str | None
+    mime: str | None
+    indexed_at: datetime
+    last_seen_at: datetime
+    chunk_count: int
+
+
+@dataclass
+class ChunkRow:
+    id: int
+    ord: int
+    heading: str | None
+    content: str
+
+
+@dataclass
+class IngestRun:
+    id: int
+    source: str
+    started_at: datetime
+    finished_at: datetime | None
+    seen: int
+    indexed: int
+    skipped: int
+    failed: int
+    pruned: int
+    error: str | None
+
+
+def clamp(value: int | None, default: int, maximum: int) -> int:
+    """Bound a client-supplied count: unset -> default, never below 1 nor above `maximum`."""
+    value = default if value is None else value
+    return max(1, min(value, maximum))
+
+
+async def list_documents(
+    conn: psycopg.AsyncConnection,
+    *,
+    query: str | None = None,
+    source: str | None = None,
+    mime: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[DocumentRow], int]:
+    """One page of indexed documents plus how many match in total."""
+    sql = """
+        SELECT d.id, d.source, d.source_id, d.title, d.uri, d.mime,
+               d.indexed_at, d.last_seen_at, count(c.id)::int AS chunk_count,
+               count(*) OVER ()::int AS total
+        FROM documents d LEFT JOIN chunks c ON c.document_id = d.id
+        WHERE d.duplicate_of IS NULL
+          AND (%s::text IS NULL OR d.source = %s)
+          AND (%s::text IS NULL OR d.mime LIKE %s)
+          AND (%s::text IS NULL
+               OR d.title ILIKE '%%' || %s || '%%' OR d.source_id ILIKE '%%' || %s || '%%')
+        GROUP BY d.id
+        ORDER BY d.indexed_at DESC, d.id DESC
+        LIMIT %s OFFSET %s
+    """
+    like = f"{mime}%" if mime else None
+    rows = await (
+        await conn.execute(
+            sql, (source, source, like, like, query, query, query, limit, offset)
+        )
+    ).fetchall()
+    total = rows[0]["total"] if rows else 0
+    return [DocumentRow(**{k: r[k] for k in DocumentRow.__dataclass_fields__}) for r in rows], total
+
+
+async def get_document_full(
+    conn: psycopg.AsyncConnection, doc_id: int, max_chars: int
+) -> tuple[DocumentRow, list[ChunkRow]] | None:
+    """One document plus its chunks in reading order, with each chunk body capped."""
+    doc = await (
+        await conn.execute(
+            """
+            SELECT d.id, d.source, d.source_id, d.title, d.uri, d.mime,
+                   d.indexed_at, d.last_seen_at, count(c.id)::int AS chunk_count
+            FROM documents d LEFT JOIN chunks c ON c.document_id = d.id
+            WHERE d.id = %s
+            GROUP BY d.id
+            """,
+            (doc_id,),
+        )
+    ).fetchone()
+    if not doc:
+        return None
+    rows = await (
+        await conn.execute(
+            "SELECT id, ord, heading, content FROM chunks WHERE document_id = %s ORDER BY ord",
+            (doc_id,),
+        )
+    ).fetchall()
+    chunks = [
+        ChunkRow(
+            id=r["id"],
+            ord=r["ord"],
+            heading=r["heading"],
+            content=r["content"][:max_chars] + ("…" if len(r["content"]) > max_chars else ""),
+        )
+        for r in rows
+    ]
+    return DocumentRow(**doc), chunks
+
+
+async def related_to_chunk(
+    conn: psycopg.AsyncConnection, chunk_id: int, k: int, same_document: bool = False
+) -> list[Hit]:
+    """Chunks closest to one chunk; by default the document itself is excluded.
+
+    Raises LookupError when the anchor chunk does not exist, so the caller can answer 404 while a
+    legitimately empty neighbourhood stays an empty list.
+    """
+    emb = await (
+        await conn.execute("SELECT embedding FROM chunks WHERE id = %s", (chunk_id,))
+    ).fetchone()
+    if not emb:
+        raise LookupError(f"chunk {chunk_id} not found")
+    rows = await (
+        await conn.execute(
+            f"""
+            SELECT {_HIT_COLS}, 1 - (c.embedding <=> %s::vector) AS score
+            FROM chunks c JOIN documents d ON d.id = c.document_id
+            WHERE d.duplicate_of IS NULL AND c.id <> %s
+              AND (%s OR c.document_id <> (SELECT document_id FROM chunks WHERE id = %s))
+            ORDER BY c.embedding <=> %s::vector
+            LIMIT %s
+            """,
+            (emb["embedding"], chunk_id, same_document, chunk_id, emb["embedding"], k),
+        )
+    ).fetchall()
+    return [Hit(**r) for r in rows]
+
+
+async def related_to_document(
+    conn: psycopg.AsyncConnection, document_id: int, k: int, same_document: bool = False
+) -> list[Hit]:
+    """Chunks closest to a document, measured against the mean of its chunk embeddings.
+
+    Raises LookupError for an unknown document id; a known document whose chunks are all itself
+    simply yields few or no rows.
+    """
+    emb = await (
+        await conn.execute(
+            "SELECT avg(embedding) AS embedding FROM chunks WHERE document_id = %s",
+            (document_id,),
+        )
+    ).fetchone()
+    if not emb or emb["embedding"] is None:
+        known = await (
+            await conn.execute("SELECT 1 FROM documents WHERE id = %s", (document_id,))
+        ).fetchone()
+        if not known:
+            raise LookupError(f"document {document_id} not found")
+        return []
+    rows = await (
+        await conn.execute(
+            f"""
+            SELECT {_HIT_COLS}, 1 - (c.embedding <=> %s::vector) AS score
+            FROM chunks c JOIN documents d ON d.id = c.document_id
+            WHERE d.duplicate_of IS NULL
+              AND (%s OR c.document_id <> %s)
+            ORDER BY c.embedding <=> %s::vector
+            LIMIT %s
+            """,
+            (emb["embedding"], same_document, document_id, emb["embedding"], k),
+        )
+    ).fetchall()
+    return [Hit(**r) for r in rows]
+
+
+async def ingest_history(conn: psycopg.AsyncConnection, limit: int = 10) -> list[IngestRun]:
+    rows = await (
+        await conn.execute(
+            """
+            SELECT id, source, started_at, finished_at, seen, indexed, skipped, failed, pruned,
+                   error
+            FROM ingest_runs ORDER BY started_at DESC, id DESC LIMIT %s
+            """,
+            (limit,),
+        )
+    ).fetchall()
+    return [IngestRun(**r) for r in rows]
 
 
 async def stats(conn: psycopg.AsyncConnection) -> dict[str, Any]:

@@ -62,6 +62,25 @@ downloaded at build or run time (`HF_HUB_OFFLINE=1` is set in the image as a gua
 Requests flagged by Open WebUI as background *tasks* (`metadata.task`, e.g. title generation)
 bypass retrieval.
 
+### Tool pipeline (`integrations/openwebui/raginis_tool.py`)
+
+The same index is also offered *pull-based*. The Open WebUI Tool plugin exposes five functions —
+search, list documents, read a document, find related passages, report index status — which the
+model calls when it decides it needs them. They only hit read-only JSON endpoints
+(`/v1/search?source=`, `/v1/documents[/{id}]`, `/v1/related`, `/v1/stats`), so Open WebUI never
+needs PostgreSQL credentials, and every count/size parameter is clamped server-side
+(`RAGINIS_TOOL_MAX_LIMIT`, `RAGINIS_TOOL_DEFAULT_CHARS`).
+
+Related passages are found against the **mean** of a document's chunk embeddings
+(`SELECT avg(embedding)`), which pgvector computes exactly for the handful of chunks one document
+has; ordering still uses the HNSW index.
+
+The plugin is written to survive Open WebUI's Monty sandbox: public methods are `async def`, there
+are no third-party imports or `requirements:` frontmatter, Valves defaults are plain literals, and
+the only network path is the injected `http_request()` (which enforces Open WebUI's URL checks, so
+a LAN raginis host requires `ENABLE_LOCAL_WEB_FETCH=true`). `tests/test_tool_api.py` asserts those
+properties. See [openwebui-tool.md](openwebui-tool.md).
+
 ## 2. Deploy with Docker Compose
 
 ```bash

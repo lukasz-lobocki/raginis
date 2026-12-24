@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     # tsvector config; "simple" is language agnostic, "english"/"polish" (if installed) add stemming
     fts_config: str = "simple"
 
+    # --- tool API limits (Open WebUI tool plugin) ------------------------------
+    # Largest k / limit a client may ask for on /v1/search, /v1/documents, /v1/related, /v1/stats
+    tool_max_limit: int = 50
+    # Default per-chunk character cap returned by /v1/search and /v1/documents/{id}
+    tool_default_chars: int = 4000
+
     # --- chunking ------------------------------------------------------------
     chunk_max_chars: int = 1800  # ~450 tokens, well under EmbeddingGemma's 2048-token input
     chunk_min_chars: int = 200
