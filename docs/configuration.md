@@ -80,11 +80,13 @@ http://dock.lan:4000/v1
 |----------|---------|--------|
 | `RAGINIS_OPENAI_BASE_URL` | http://dock.lan:4000/v1 | where models are served from |
 | `RAGINIS_OPENAI_API_KEY` | sk-none | whatever your gateway expects (LiteLLM master key, …) |
-| `RAGINIS_USER_AGENT` | raginis | sent on every embeddings/chat request |
+| `RAGINIS_USER_AGENT` | raginis/\<version\> | sent on every outbound request (inference, Nextcloud, Paperless) |
 | `RAGINIS_EMBEDDING_MODEL` | embed-gemma:300m | |
 | `RAGINIS_EMBEDDING_DIMENSIONS` | 768 | must match the model AND db/init/001_schema.sql |
+| `RAGINIS_EMBEDDING_BATCH_SIZE` | 32 | texts per `/v1/embeddings` request during ingestion |
 | `RAGINIS_CHAT_MODEL` | Qwen3.8-Flash | |
 | `RAGINIS_THINKING` | off | off / on / passthrough |
+| `RAGINIS_UPSTREAM_TIMEOUT_S` | 300 | seconds to wait for the inference server |
 
 #### Thinking
 
@@ -101,7 +103,7 @@ If your gateway rejects unknown fields, use `passthrough`.
 Verify both models before the first ingestion:
 
 ```bash
-curl -s http://dock.lan:4000/v1/embeddings -H 'Content-Type: application/json' -H 'User-Agent: raginis/0.1.0' \
+curl -s http://dock.lan:4000/v1/embeddings -H 'Content-Type: application/json' -H 'User-Agent: raginis/manual-check' \
   -d '{"model":"embed-gemma:300m","input":["title: none | text: test"]}' | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"][0]["embedding"]))'
 # -> 768
 ```
@@ -117,9 +119,9 @@ The compose file runs `pgvector/pgvector:pg17`:
 
 | Variable | Default | Effect |
 |----------|---------|--------|
-| `POSTGRES_USER` | raginis | datbase user |
+| `POSTGRES_USER` | raginis | database user |
 | `POSTGRES_PASSWORD` | change-me | |
-| `POSTGRES_DB` | raginis | name of the database
+| `POSTGRES_DB` | raginis | name of the database |
 
 `RAGINIS_DATABASE_URL` is derived from these by `docker-compose.yml`. To use an **existing**
 PostgreSQL instead, make sure the `vector` extension is installable, run
@@ -172,9 +174,28 @@ http://dock.lan:3000
 | `RAGINIS_TOP_K` | 8 | passages placed in the prompt |
 | `RAGINIS_CANDIDATE_K` | 40 | candidates fetched per retriever before fusion |
 | `RAGINIS_HYBRID` | true | add Postgres full-text search and fuse with RRF; `false` = pure vector |
-| `RAGINIS_FTS_CONFIG` | simple | text-search config (`simple` is language neutral; `english` adds stemming; Polish needs an extra dictionary) |
+| `RAGINIS_FTS_CONFIG` | simple | text-search config used for queries; must match the index, see below |
 | `RAGINIS_MIN_SIMILARITY` | 0.0 | drop vector hits with cosine similarity below this |
 | `RAGINIS_MAX_CONTEXT_CHARS` | 24000 | cap on injected context (~6k tokens) |
+
+### Changing the text-search language
+
+`chunks.tsv` is a generated column: `to_tsvector('simple', content)` is baked into the schema,
+and `RAGINIS_FTS_CONFIG` only tells the *query* side which config to parse the question with.
+The two must agree — with `RAGINIS_FTS_CONFIG=english` and a `simple` index, stemmed query terms
+(`invoic`) never match the unstemmed index. `simple` is language neutral; `english` adds stemming
+and stop words; Polish needs an extra dictionary installed in PostgreSQL.
+
+To switch, rebuild the column with the same config you put in `.env`:
+
+```sql
+ALTER TABLE chunks DROP COLUMN tsv;
+ALTER TABLE chunks ADD COLUMN tsv tsvector
+    GENERATED ALWAYS AS (to_tsvector('english', content)) STORED;
+CREATE INDEX chunks_tsv_idx ON chunks USING gin (tsv);
+```
+
+then set `RAGINIS_FTS_CONFIG=english` and restart the container. No re-embedding is needed.
 
 ## 5. Chunking tuning
 
@@ -192,12 +213,12 @@ rebuild everything.
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `RAGINIS_EXTENSIONS` | [".msg",".eml",".pdf",".docx",".pptx",".txt",".md"] | |
-| `RAGINIS_MAX_FILE_BYTES` | 104857600 | skip Nextcloud files above 100 MiB
-| `RAGINIS_PAPERLESS_PAGE_SIZE` | 100 | |
-| `RAGINIS_LOG_LEVEL` | INFO | |
+| `RAGINIS_MAX_FILE_BYTES` | 104857600 | skip Nextcloud files above 100 MiB |
+| `RAGINIS_PAPERLESS_PAGE_SIZE` | 100 | documents per REST page while listing |
+| `RAGINIS_LOG_LEVEL` | INFO | also the log level of the API server |
 
 Formats supported out of the box: `.msg` (Outlook) and `.eml` (RFC 822; body + headers via
-Docling's email backend, legacy charsets decoded best-effort to UTF-8),
+Docling's email backend, which decodes legacy charsets and quoted-printable / base64 bodies),
 `.pdf` (text layer only — scanned PDFs without text are skipped with a warning; put scans in
 Paperless, whose OCR text is used), `.docx`, `.pptx`, `.txt`, `.md`. Docling can also parse
 `.html`, `.xlsx`, `.csv` — add the extension to `RAGINIS_EXTENSIONS` and the matching

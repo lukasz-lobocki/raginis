@@ -9,6 +9,7 @@ import posixpath
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import PurePosixPath
+from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 from xml.etree import ElementTree as ET
 
@@ -38,6 +39,13 @@ def citation_link(fileid: str) -> str:
 
 class NextcloudSource:
     name = "nextcloud"
+
+    @staticmethod
+    def rebuild_uri(source_id: str, metadata: dict[str, Any]) -> str | None:
+        """Citation link from stored data only (for `raginis-ingest --refresh-uris`); None when
+        the document was indexed without a fileid, so the caller leaves the old link alone."""
+        fileid = metadata.get("fileid") or ""
+        return citation_link(fileid) if fileid else None
 
     def __init__(self) -> None:
         if not settings.nextcloud_user or not settings.nextcloud_password:

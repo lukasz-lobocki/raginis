@@ -62,6 +62,7 @@ Model **raginis** appears in the model picker.
 ```
 raginis/            Python package
   config.py         settings (env RAGINIS_*)
+  db.py             PostgreSQL/pgvector access (sync for ingestion, async for the API)
   extract.py        docling conversion + chunk packing
   sources/          nextcloud.py (WebDAV), paperless.py (REST)
   ingest.py         raginis-ingest CLI
@@ -71,7 +72,8 @@ raginis/            Python package
 integrations/
   openwebui/        raginis_tool.py — Open WebUI Tool plugin (sandbox-safe)
 db/init/            PostgreSQL schema (auto-applied on first start)
-scripts/            ingest.sh, status.sh, search.sh, install-timer.sh
+scripts/            ingest.sh (+ ingest-nextcloud.sh / ingest-paperless.sh), status.sh,
+                    search.sh, install-timer.sh
 docker-compose.yml  db + raginis + ingest (profile)
 .github/workflows/  test + build + push to ghcr.io
 ```

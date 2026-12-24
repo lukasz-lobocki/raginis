@@ -76,7 +76,14 @@ def build_context(hits: list[Hit]) -> tuple[str, list[dict]]:
         used += len(block)
         blocks.append(block)
         sources.append(
-            {"n": i, "title": h.title, "uri": h.uri, "source": h.source,
-             "source_id": h.source_id, "heading": h.heading, "score": round(h.score, 4)}
+            {
+                "n": i,
+                "title": h.title,
+                "uri": h.uri,
+                "source": h.source,
+                "source_id": h.source_id,
+                "heading": h.heading,
+                "score": round(h.score, 4),
+            }
         )
     return "\n\n".join(blocks), sources

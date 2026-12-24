@@ -2,7 +2,7 @@
 title: raginis
 author: lukasz-lobocki
 description: Search the raginis pgvector index (Nextcloud + Paperless-ngx documents) on demand.
-version: 1.0.0
+version: 1.1.0
 license: MIT
 categories: [rag, documents, search]
 ---
@@ -261,6 +261,7 @@ class Tools:
                 "document_id": document_id or None,
                 "chunk_id": chunk_id or None,
                 "k": k or self.valves.top_k,
+                "max_chars": self.valves.max_chars,
                 "same_document": include_same_document,
             },
         )

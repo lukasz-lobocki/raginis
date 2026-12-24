@@ -80,16 +80,25 @@ def _eml() -> bytes:
     return m.as_bytes()
 
 
-def _eml_latin1() -> bytes:
-    # Legacy charset: body declared as ISO-8859-1 with a non-ASCII character.
+def _eml_legacy(cte: str) -> bytes:
+    # Legacy charset (iso-8859-2) with a non-ASCII body under each common transfer encoding.
+    import base64
+    import quopri
+
+    raw = "Zażółć gęślą jaźń".encode("iso-8859-2")
+    body = {
+        "8bit": raw,
+        "quoted-printable": quopri.encodestring(raw),
+        "base64": base64.encodebytes(raw),
+    }[cte]
     headers = (
         b"Subject: Spotkanie\r\n"
         b"From: alice@neverland.com\r\n"
         b"To: bob@neverland.com\r\n"
         b"Content-Type: text/plain; charset=iso-8859-2\r\n"
+        b"Content-Transfer-Encoding: " + cte.encode() + b"\r\n"
         b"\r\n"
     )
-    body = "Zażółć gęślą jaźń".encode("iso-8859-2")
     return headers + body
 
 
@@ -125,8 +134,9 @@ def test_pdf_without_text_layer_raises():
         extract_chunks("blank.pdf", buf.getvalue())
 
 
-def test_eml_legacy_charset_is_decoded():
-    chunks = extract_chunks("mail.eml", _eml_latin1(), title="T")
+@pytest.mark.parametrize("cte", ["8bit", "quoted-printable", "base64"])
+def test_eml_legacy_charset_is_decoded(cte):
+    chunks = extract_chunks("mail.eml", _eml_legacy(cte), title="T")
     joined = " ".join(c.text for c in chunks)
     assert "Zażółć gęślą jaźń" in joined
 

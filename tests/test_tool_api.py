@@ -81,22 +81,39 @@ def test_text_search_without_filter_sends_nulls():
 
 def test_list_documents_filters_and_reports_total():
     row = {
-        "id": 3, "source": "paperless", "source_id": "77", "title": "Invoice", "uri": "u",
-        "mime": "application/pdf", "indexed_at": dt.datetime(2026, 1, 2),
-        "last_seen_at": dt.datetime(2026, 1, 3), "chunk_count": 2, "total": 41,
+        "id": 3,
+        "source": "paperless",
+        "source_id": "77",
+        "title": "Invoice",
+        "uri": "u",
+        "mime": "application/pdf",
+        "indexed_at": dt.datetime(2026, 1, 2),
+        "last_seen_at": dt.datetime(2026, 1, 3),
+        "chunk_count": 2,
+        "total": 41,
     }
     conn = FakeAsyncConn([[row, row]])
     docs, total = run(
-        db.list_documents(conn, query="invo", source="paperless", mime="application/",
-                          limit=2, offset=4)
+        db.list_documents(
+            conn, query="invo", source="paperless", mime="application/", limit=2, offset=4
+        )
     )
     assert total == 41
     assert len(docs) == 2 and docs[0].chunk_count == 2
     assert not hasattr(docs[0], "total")
     sql, params = conn.calls[0]
     assert "ILIKE" in sql and "LIMIT %s OFFSET %s" in sql
-    assert params == ("paperless", "paperless", "application/%", "application/%",
-                      "invo", "invo", "invo", 2, 4)
+    assert params == (
+        "paperless",
+        "paperless",
+        "application/%",
+        "application/%",
+        "invo",
+        "invo",
+        "invo",
+        2,
+        4,
+    )
 
 
 def test_list_documents_empty_result_has_zero_total():
@@ -105,16 +122,22 @@ def test_list_documents_empty_result_has_zero_total():
 
 def test_get_document_full_caps_chunk_content():
     doc = {
-        "id": 5, "source": "nextcloud", "source_id": "/a.txt", "title": "A", "uri": None,
-        "mime": "text/plain", "indexed_at": dt.datetime(2026, 1, 1),
-        "last_seen_at": dt.datetime(2026, 1, 1), "chunk_count": 1,
+        "id": 5,
+        "source": "nextcloud",
+        "source_id": "/a.txt",
+        "title": "A",
+        "uri": None,
+        "mime": "text/plain",
+        "indexed_at": dt.datetime(2026, 1, 1),
+        "last_seen_at": dt.datetime(2026, 1, 1),
+        "chunk_count": 1,
     }
     conn = FakeAsyncConn([[doc], [{"id": 9, "ord": 0, "heading": None, "content": "abcdefghij"}]])
     found = run(db.get_document_full(conn, 5, max_chars=4))
     assert found is not None
     stored_doc, chunks = found
     assert stored_doc.id == 5
-    assert chunks[0].content == "abcd…"
+    assert chunks[0].content == "abcd…" and chunks[0].truncated is True
     assert run(db.get_document_full(FakeAsyncConn([[]]), 999, 100)) is None
 
 
@@ -154,9 +177,16 @@ def test_related_to_document_distinguishes_missing_from_empty():
 
 def test_ingest_history_reads_run_rows():
     run_row = {
-        "id": 1, "source": "nextcloud", "started_at": dt.datetime(2026, 1, 1),
-        "finished_at": dt.datetime(2026, 1, 1), "seen": 10, "indexed": 1, "skipped": 8,
-        "failed": 1, "pruned": 0, "error": None,
+        "id": 1,
+        "source": "nextcloud",
+        "started_at": dt.datetime(2026, 1, 1),
+        "finished_at": dt.datetime(2026, 1, 1),
+        "seen": 10,
+        "indexed": 1,
+        "skipped": 8,
+        "failed": 1,
+        "pruned": 0,
+        "error": None,
     }
     conn = FakeAsyncConn([[run_row]])
     runs = run(db.ingest_history(conn, 5))
@@ -168,6 +198,12 @@ def test_clamp_bounds_client_supplied_counts():
     assert db.clamp(None, 8, 50) == 8
     assert db.clamp(500, 8, 50) == 50
     assert db.clamp(-3, 8, 50) == 1
+
+
+def test_truncate_flags_cut_text():
+    assert db.truncate("short", 10) == ("short", False)
+    assert db.truncate("exactly10!", 10) == ("exactly10!", False)
+    assert db.truncate("longer text", 6) == ("longer…", True)
 
 
 # ------------------------------------------------------------------ HTTP layer
@@ -217,9 +253,16 @@ def test_search_rejects_unknown_source(client):
 
 def test_documents_endpoint_shape(client):
     row = {
-        "id": 3, "source": "paperless", "source_id": "77", "title": "Invoice", "uri": "u",
-        "mime": "application/pdf", "indexed_at": "2026-01-02T00:00:00Z",
-        "last_seen_at": "2026-01-03T00:00:00Z", "chunk_count": 2, "total": 41,
+        "id": 3,
+        "source": "paperless",
+        "source_id": "77",
+        "title": "Invoice",
+        "uri": "u",
+        "mime": "application/pdf",
+        "indexed_at": "2026-01-02T00:00:00Z",
+        "last_seen_at": "2026-01-03T00:00:00Z",
+        "chunk_count": 2,
+        "total": 41,
     }
     client.conn.results = [[row]]
     r = client.get("/v1/documents", params={"q": "inv", "limit": 500, "offset": -5})
@@ -232,9 +275,15 @@ def test_documents_endpoint_shape(client):
 
 def test_document_detail_truncates_and_404s(client):
     doc = {
-        "id": 5, "source": "nextcloud", "source_id": "/a.txt", "title": "A", "uri": None,
-        "mime": "text/plain", "indexed_at": "2026-01-01T00:00:00Z",
-        "last_seen_at": "2026-01-01T00:00:00Z", "chunk_count": 1,
+        "id": 5,
+        "source": "nextcloud",
+        "source_id": "/a.txt",
+        "title": "A",
+        "uri": None,
+        "mime": "text/plain",
+        "indexed_at": "2026-01-01T00:00:00Z",
+        "last_seen_at": "2026-01-01T00:00:00Z",
+        "chunk_count": 1,
     }
     client.conn.results = [[doc], [{"id": 9, "ord": 0, "heading": None, "content": "y" * 50}]]
     r = client.get("/v1/documents/5", params={"max_chars": 6})
@@ -242,6 +291,7 @@ def test_document_detail_truncates_and_404s(client):
     body = r.json()
     assert body["chunk_count"] == 1  # count stays separate from the chunk bodies
     assert body["chunks"][0]["content"] == "yyyyyy…"
+    assert body["chunks"][0]["truncated"] is True
 
     client.conn.results = [[]]
     assert client.get("/v1/documents/404").status_code == 404
@@ -264,6 +314,25 @@ def test_related_maps_lookup_error_to_404(client):
     assert client.conn.calls[-1][1][2] is True  # same_document reaches the SQL
 
 
+def test_related_caps_passages_like_search(client):
+    client.conn.results = [[{"embedding": [0.0]}], [_hit(content="z" * 100).__dict__]]
+    hit = client.get("/v1/related", params={"chunk_id": 1, "max_chars": 10}).json()["hits"][0]
+    assert hit["content"] == "z" * 10 + "…" and hit["truncated"] is True
+
+
+def test_upstream_failure_is_a_json_502(client, monkeypatch):
+    import httpx
+
+    async def unreachable(conn_, http, query, k=None, source=None):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr("raginis.server.retrieve", unreachable)
+    r = client.get("/v1/search", params={"q": "x"})
+    assert r.status_code == 502
+    assert r.json()["error"]["type"] == "upstream_error"
+    assert "connection refused" in r.json()["error"]["message"]
+
+
 def test_bad_parameter_types_return_json_error(client):
     r = client.get("/v1/documents/not-a-number")
     assert r.status_code == 422
@@ -272,9 +341,16 @@ def test_bad_parameter_types_return_json_error(client):
 
 def test_stats_includes_recent_runs(client):
     run_row = {
-        "id": 2, "source": "nextcloud", "started_at": "2026-01-01T00:00:00Z",
-        "finished_at": "2026-01-01T01:00:00Z", "seen": 10, "indexed": 1, "skipped": 8,
-        "failed": 1, "pruned": 0, "error": "boom",
+        "id": 2,
+        "source": "nextcloud",
+        "started_at": "2026-01-01T00:00:00Z",
+        "finished_at": "2026-01-01T01:00:00Z",
+        "seen": 10,
+        "indexed": 1,
+        "skipped": 8,
+        "failed": 1,
+        "pruned": 0,
+        "error": "boom",
     }
     client.conn.results = [[run_row]]
     body = client.get("/v1/stats").json()
@@ -309,12 +385,16 @@ def test_plugin_public_methods_are_async():
     tree = ast.parse(TOOL_PATH.read_text(encoding="utf-8"))
     tools = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Tools")
     public = [
-        n for n in tools.body
+        n
+        for n in tools.body
         if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and not n.name.startswith("_")
     ]
     assert {n.name for n in public} == {
-        "raginis_search", "raginis_list_documents", "raginis_get_document",
-        "raginis_related", "raginis_index_status",
+        "raginis_search",
+        "raginis_list_documents",
+        "raginis_get_document",
+        "raginis_related",
+        "raginis_index_status",
     }
     assert all(isinstance(n, ast.AsyncFunctionDef) for n in public)
     for n in public:
@@ -358,30 +438,95 @@ def test_plugin_formats_results_without_network():
     async def fake_http(method, url, params=None, headers=None, json=None, data=None):
         calls.append((method, url, params, headers))
         if url.endswith("/search"):
-            return {"status": 200, "json": {"hits": [{
-                "title": "Invoice", "source": "nextcloud", "source_id": "/a.pdf",
-                "heading": "Total", "uri": "https://cloud.example.org/f/1",
-                "score": 0.42119, "content": "z" * 3000}]}}
+            return {
+                "status": 200,
+                "json": {
+                    "hits": [
+                        {
+                            "title": "Invoice",
+                            "source": "nextcloud",
+                            "source_id": "/a.pdf",
+                            "heading": "Total",
+                            "uri": "https://cloud.example.org/f/1",
+                            "score": 0.42119,
+                            "content": "z" * 3000,
+                        }
+                    ]
+                },
+            }
         if url.endswith("/documents"):
-            return {"status": 200, "json": {"total": 41, "offset": 0, "count": 1, "documents": [
-                {"id": 3, "title": "Invoice", "source": "paperless", "source_id": "77",
-                 "mime": "application/pdf", "chunk_count": 2, "indexed_at": "2026-01-02T00:00:00Z",
-                 "uri": "https://docs.example.org/documents/77/details"}]}}
+            return {
+                "status": 200,
+                "json": {
+                    "total": 41,
+                    "offset": 0,
+                    "count": 1,
+                    "documents": [
+                        {
+                            "id": 3,
+                            "title": "Invoice",
+                            "source": "paperless",
+                            "source_id": "77",
+                            "mime": "application/pdf",
+                            "chunk_count": 2,
+                            "indexed_at": "2026-01-02T00:00:00Z",
+                            "uri": "https://docs.example.org/documents/77/details",
+                        }
+                    ],
+                },
+            }
         if url.endswith("/documents/3"):
-            return {"status": 200, "json": {
-                "id": 3, "title": "Invoice", "source": "paperless", "source_id": "77", "uri": None,
-                "chunks": [{"id": 1, "ord": 0, "heading": "Page 1", "content": "hello"},
-                           {"id": 2, "ord": 1, "heading": None, "content": "world"}]}}
+            return {
+                "status": 200,
+                "json": {
+                    "id": 3,
+                    "title": "Invoice",
+                    "source": "paperless",
+                    "source_id": "77",
+                    "uri": None,
+                    "chunks": [
+                        {"id": 1, "ord": 0, "heading": "Page 1", "content": "hello"},
+                        {"id": 2, "ord": 1, "heading": None, "content": "world"},
+                    ],
+                },
+            }
         if url.endswith("/related"):
-            return {"status": 200, "json": {"hits": [{"title": "Other", "source": "paperless",
-                                                      "source_id": "78", "content": "text"}]}}
+            return {
+                "status": 200,
+                "json": {
+                    "hits": [
+                        {
+                            "title": "Other",
+                            "source": "paperless",
+                            "source_id": "78",
+                            "content": "text",
+                        }
+                    ]
+                },
+            }
         if url.endswith("/stats"):
-            return {"status": 200, "json": {
-                "documents": 4, "duplicates": 1, "chunks": 12,
-                "last_ingest": "2026-01-02T01:00:00Z",
-                "runs": [{"source": "nextcloud", "started_at": "2026-01-02T00:00:00Z",
-                          "finished_at": None, "seen": 10, "indexed": 1, "skipped": 8,
-                          "failed": 1, "pruned": 0, "error": "auth expired"}]}}
+            return {
+                "status": 200,
+                "json": {
+                    "documents": 4,
+                    "duplicates": 1,
+                    "chunks": 12,
+                    "last_ingest": "2026-01-02T01:00:00Z",
+                    "runs": [
+                        {
+                            "source": "nextcloud",
+                            "started_at": "2026-01-02T00:00:00Z",
+                            "finished_at": None,
+                            "seen": 10,
+                            "indexed": 1,
+                            "skipped": 8,
+                            "failed": 1,
+                            "pruned": 0,
+                            "error": "auth expired",
+                        }
+                    ],
+                },
+            }
         raise AssertionError(url)
 
     ns["http_request"] = fake_http
@@ -392,8 +537,12 @@ def test_plugin_formats_results_without_network():
     assert out.count("…") == 1  # passage capped by the valve
     method, url, params, headers = calls[-1]
     assert (method, url) == ("GET", "http://localhost:8080/v1/search")
-    assert params == {"q": "invoice", "k": 3, "max_chars": tool.valves.max_chars,
-                      "source": "nextcloud"}
+    assert params == {
+        "q": "invoice",
+        "k": 3,
+        "max_chars": tool.valves.max_chars,
+        "source": "nextcloud",
+    }
     assert headers == {}
 
     out = run(tool.raginis_list_documents(query="inv"))
@@ -406,7 +555,12 @@ def test_plugin_formats_results_without_network():
     assert "exactly one" in run(tool.raginis_related(document_id=1, chunk_id=2))
     out = run(tool.raginis_related(document_id=3))
     assert "Related passages" in out and "[1] Other" in out
-    assert calls[-1][2] == {"document_id": 3, "k": tool.valves.top_k, "same_document": False}
+    assert calls[-1][2] == {
+        "document_id": 3,
+        "k": tool.valves.top_k,
+        "max_chars": tool.valves.max_chars,
+        "same_document": False,
+    }
 
     out = run(tool.raginis_index_status())
     assert "Documents: 4 (1 of them duplicates)" in out
@@ -426,8 +580,11 @@ def test_plugin_reports_errors_as_text():
     async def not_json(method, url, params=None, headers=None, json=None, data=None):
         return {"status": 200, "json": None, "text": "<html>gateway</html>"}
 
-    for stub, needle in ((down, "Connection refused"), (unauthorized, "HTTP 401"),
-                         (not_json, "non-JSON")):
+    for stub, needle in (
+        (down, "Connection refused"),
+        (unauthorized, "HTTP 401"),
+        (not_json, "non-JSON"),
+    ):
         ns["http_request"] = stub
         out = run(tool.raginis_search("anything"))
         assert out.startswith("Search failed.") and needle in out

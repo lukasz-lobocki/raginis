@@ -38,10 +38,12 @@ downloaded at build or run time (`HF_HUB_OFFLINE=1` is set in the image as a gua
 6. **De-duplicate** – a SHA-256 of the chunk text is compared with the previous version
    (unchanged ⇒ metadata refresh only, embeddings kept) and with every other document
    (identical ⇒ stored as `duplicate_of`, no chunks, so the same invoice in Nextcloud and
-   Paperless is only embedded once).
+   Paperless is only embedded once). When the original later changes or disappears, its chunks
+   are handed to the first duplicate (`db.promote_duplicates`) so nothing becomes unsearchable.
 7. **Embed** – batches of `title: … | text: …` strings go to `/v1/embeddings`
    (`embed-gemma:300m`, 768 dims) and are written to `chunks.embedding`.
 8. **Prune** – documents the source no longer lists are deleted (cascade to chunks).
+   A document whose re-index failed is marked as seen first, so its previous version survives.
    Every run is recorded in `ingest_runs`.
 
 ### Query pipeline (`raginis/server.py`, `raginis/retrieval.py`)
@@ -148,18 +150,19 @@ no torch, no transformers, no Hugging Face hub access. Image size is a few hundr
 
 `.github/workflows/publish.yml`:
 
-* **test** job – `ruff check` + `pytest` on every push / PR (offline unit tests covering all six
-  formats and the chunk packer).
+* **test** job – `ruff check`, `ruff format --check` + `pytest` on every push / PR (offline unit
+  tests covering all seven formats, the chunk packer, the ingestion bookkeeping, the read-only
+  API and the tool plugin's sandbox contract).
 * **publish** job – `docker/build-push-action` pushes to
   `ghcr.io/lukasz-lobocki/raginis` with tags
-  `latest` (main), `main`, `sha-<short>`, and `vX.Y.Z` / `X.Y` for git tags.
+  `latest` (main), `main`, `sha-<short>`, and `X.Y.Z` / `X.Y` for `vX.Y.Z` git tags.
   Authentication uses the built-in `GITHUB_TOKEN` (`packages: write`); no secrets to add.
 
 Release flow:
 
 ```bash
-# bump version in pyproject.toml and raginis/__init__.py, then
-git tag v0.1.0 && git push --tags
+# bump __version__ in raginis/__init__.py (pyproject.toml reads it), then
+git tag v2.4.0 && git push --tags
 ```
 
 After the first push, open the package on GitHub (**Packages → raginis → Package settings**) and
@@ -175,7 +178,7 @@ echo $GHCR_PAT | docker login ghcr.io -u lukasz-lobocki --password-stdin
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q && ruff check raginis tests
+pytest -q && ruff check raginis tests integrations && ruff format --check raginis tests integrations
 # run against the compose database and real services:
 set -a; . ./.env; set +a
 export RAGINIS_DATABASE_URL=postgresql://raginis:$POSTGRES_PASSWORD@localhost:5433/raginis  # after publishing db port

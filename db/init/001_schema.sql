@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS chunks (
     heading     text,
     content     text        NOT NULL,
     embedding   vector(768) NOT NULL,                -- EmbeddingGemma-300m
+    -- Full-text half of hybrid search. The config here must equal RAGINIS_FTS_CONFIG (default
+    -- "simple"); see docs/configuration.md for the ALTER TABLE that switches both to e.g. "english".
     tsv         tsvector    GENERATED ALWAYS AS (to_tsvector('simple', content)) STORED,
     UNIQUE (document_id, ord)
 );

@@ -53,8 +53,6 @@ container environment:
 
 ```bash
 ENABLE_LOCAL_WEB_FETCH=true      # allow private networks for web fetch / tools
-# or narrowly instead of the flag above:
-WEB_FETCH_FILTER_LIST='[{"url":"dock.lan","access":true}]'
 ```
 
 Restart Open WebUI afterwards. Without it every call fails with a message like
@@ -87,10 +85,10 @@ All endpoints are read-only and require the same bearer token as `/v1/chat/compl
 
 | Endpoint | Parameters | Returns |
 |----------|-----------|---------|
-| `GET /v1/search` | `q`, `k`, `source`, `max_chars` | `{query, hits[]}` hybrid retrieval |
+| `GET /v1/search` | `q`, `k`, `source`, `max_chars` | `{query, hits[]}` hybrid retrieval; each hit carries `truncated` |
 | `GET /v1/documents` | `q`, `source`, `mime`, `limit`, `offset` | `{count, total, offset, documents[]}` |
-| `GET /v1/documents/{id}` | `max_chars` | document + `chunks[]` in reading order, `chunk_count` |
-| `GET /v1/related` | `document_id` \| `chunk_id`, `k`, `same_document` | `{hits[]}` nearest passages |
+| `GET /v1/documents/{id}` | `max_chars` | document + `chunks[]` in reading order (each with `truncated`), `chunk_count` |
+| `GET /v1/related` | `document_id` \| `chunk_id`, `k`, `same_document`, `max_chars` | `{hits[]}` nearest passages |
 | `GET /v1/stats` | `limit` | counts + `runs[]` from `ingest_runs` |
 
 Limits are clamped server-side so neither a person nor a model can pull the whole index into a
@@ -101,7 +99,9 @@ context window:
 | `RAGINIS_TOOL_MAX_LIMIT` | 50 | largest `k` / `limit` accepted |
 | `RAGINIS_TOOL_DEFAULT_CHARS` | 4000 | per-passage character cap when the client sends none |
 
-Errors are JSON: `{"error": {"message": "document 999 not found", "code": 404}}`.
+Errors are JSON: `{"error": {"message": "document 999 not found", "code": 404}}`; when the
+embedding server cannot be reached the search endpoints answer
+`{"error": {"message": …, "type": "upstream_error", "code": 502}}`.
 
 ## 5. Sandbox constraints (why the plugin looks the way it does)
 

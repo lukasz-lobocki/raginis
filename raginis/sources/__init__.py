@@ -25,6 +25,11 @@ class SourceItem:
 class Source(Protocol):
     name: str
 
+    @staticmethod
+    def rebuild_uri(source_id: str, metadata: dict[str, Any]) -> str | None:
+        """Citation link of an indexed document from stored data alone; None to keep the old."""
+        ...
+
     def list(self) -> Iterator[SourceItem]: ...
 
     def fetch(self, item: SourceItem) -> bytes:

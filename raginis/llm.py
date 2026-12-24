@@ -99,7 +99,8 @@ async def chat(client: httpx.AsyncClient, body: dict[str, Any]) -> dict[str, Any
 
 
 async def chat_stream(client: httpx.AsyncClient, body: dict[str, Any]) -> AsyncIterator[bytes]:
-    """Yield raw SSE bytes from upstream unchanged (apart from model id rewriting)."""
+    """Yield raw SSE bytes from upstream unchanged; an upstream HTTP error becomes one SSE
+    error event followed by [DONE] so the client stream terminates cleanly."""
     async with client.stream("POST", "/chat/completions", json=body) as r:
         if r.status_code >= 400:
             text = (await r.aread()).decode(errors="replace")

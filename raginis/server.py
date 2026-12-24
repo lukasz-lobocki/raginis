@@ -4,6 +4,7 @@ upstream OpenAI-compatible server (Qwen3.8-Flash)."""
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import time
@@ -52,7 +53,7 @@ async def check_auth(request: Request) -> None:
     if not settings.api_key:
         return
     auth = request.headers.get("authorization", "")
-    if auth != f"Bearer {settings.api_key}":
+    if not hmac.compare_digest(auth.encode(), f"Bearer {settings.api_key}".encode()):
         raise HTTPException(status_code=401, detail="invalid api key")
 
 
@@ -93,9 +94,7 @@ def _source_or_400(source: str | None) -> str | None:
 def _hit_dict(hit: Hit, max_chars: int) -> dict[str, Any]:
     """A search hit for the API, with the passage text capped."""
     d = asdict(hit)
-    text = d["content"]
-    d["truncated"] = len(text) > max_chars
-    d["content"] = text[:max_chars] + ("…" if d["truncated"] else "")
+    d["content"], d["truncated"] = db.truncate(d["content"], max_chars)
     return d
 
 
@@ -116,8 +115,24 @@ async def json_validation_error(request: Request, exc: RequestValidationError):
     where = ".".join(str(p) for p in first.get("loc", ())[1:]) or "request"
     return JSONResponse(
         status_code=422,
-        content={"error": {"message": f"{where}: {first.get('msg', 'invalid request')}",
-                           "code": 422}},
+        content={
+            "error": {"message": f"{where}: {first.get('msg', 'invalid request')}", "code": 422}
+        },
+    )
+
+
+@app.exception_handler(httpx.HTTPError)
+async def json_upstream_error(request: Request, exc: httpx.HTTPError):
+    """The embedding / chat server is unreachable or answered with an error: report it as a
+    gateway problem instead of a bare 500 traceback."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        status, message = exc.response.status_code, exc.response.text[:500]
+    else:
+        status, message = 502, f"upstream request failed: {exc!r}"
+    log.error("upstream error on %s: %s %s", request.url.path, status, message)
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"message": message, "type": "upstream_error", "code": status}},
     )
 
 
@@ -137,9 +152,14 @@ async def models():
 
 
 @app.get("/v1/search", dependencies=[Depends(check_auth)])
-async def search(request: Request, q: str, k: int | None = None, source: str | None = None,
-                 max_chars: int | None = None,
-                 conn: psycopg.AsyncConnection = Depends(get_conn)):
+async def search(
+    request: Request,
+    q: str,
+    k: int | None = None,
+    source: str | None = None,
+    max_chars: int | None = None,
+    conn: psycopg.AsyncConnection = Depends(get_conn),
+):
     """Hybrid retrieval; `source` narrows to one source, `max_chars` caps each passage."""
     k = db.clamp(k, settings.top_k, settings.tool_max_limit)
     cap = db.clamp(max_chars, settings.tool_default_chars, settings.max_context_chars)
@@ -148,9 +168,14 @@ async def search(request: Request, q: str, k: int | None = None, source: str | N
 
 
 @app.get("/v1/documents", dependencies=[Depends(check_auth)])
-async def documents(q: str | None = None, source: str | None = None, mime: str | None = None,
-                    limit: int | None = None, offset: int = 0,
-                    conn: psycopg.AsyncConnection = Depends(get_conn)):
+async def documents(
+    q: str | None = None,
+    source: str | None = None,
+    mime: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+    conn: psycopg.AsyncConnection = Depends(get_conn),
+):
     """Browse indexed documents (newest first), filtered by title/path, source or mime prefix."""
     limit = db.clamp(limit, 20, settings.tool_max_limit)
     offset = max(0, offset)
@@ -166,8 +191,9 @@ async def documents(q: str | None = None, source: str | None = None, mime: str |
 
 
 @app.get("/v1/documents/{doc_id}", dependencies=[Depends(check_auth)])
-async def document(doc_id: int, max_chars: int | None = None,
-                   conn: psycopg.AsyncConnection = Depends(get_conn)):
+async def document(
+    doc_id: int, max_chars: int | None = None, conn: psycopg.AsyncConnection = Depends(get_conn)
+):
     """One document with its chunks in reading order."""
     cap = db.clamp(max_chars, settings.tool_default_chars, settings.max_context_chars)
     found = await db.get_document_full(conn, doc_id, cap)
@@ -178,15 +204,21 @@ async def document(doc_id: int, max_chars: int | None = None,
 
 
 @app.get("/v1/related", dependencies=[Depends(check_auth)])
-async def related(document_id: int | None = None, chunk_id: int | None = None,
-                  k: int | None = None, same_document: bool = False,
-                  conn: psycopg.AsyncConnection = Depends(get_conn)):
+async def related(
+    document_id: int | None = None,
+    chunk_id: int | None = None,
+    k: int | None = None,
+    same_document: bool = False,
+    max_chars: int | None = None,
+    conn: psycopg.AsyncConnection = Depends(get_conn),
+):
     """Neighbours of a document (mean of its chunk embeddings) or of a single chunk."""
     if bool(document_id) == bool(chunk_id):
         raise HTTPException(
             status_code=400, detail="provide exactly one of document_id or chunk_id"
         )
     k = db.clamp(k, settings.top_k, settings.tool_max_limit)
+    cap = db.clamp(max_chars, settings.tool_default_chars, settings.max_context_chars)
     try:
         if chunk_id:
             hits = await db.related_to_chunk(conn, chunk_id, k, same_document)
@@ -194,13 +226,13 @@ async def related(document_id: int | None = None, chunk_id: int | None = None,
             hits = await db.related_to_document(conn, document_id, k, same_document)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from None
-    cap = settings.tool_default_chars
     return {"hits": [_hit_dict(h, cap) for h in hits]}
 
 
 @app.get("/v1/stats", dependencies=[Depends(check_auth)])
-async def stats_endpoint(limit: int | None = None,
-                         conn: psycopg.AsyncConnection = Depends(get_conn)):
+async def stats_endpoint(
+    limit: int | None = None, conn: psycopg.AsyncConnection = Depends(get_conn)
+):
     """Index size plus the most recent ingestion runs."""
     limit = db.clamp(limit, 5, settings.tool_max_limit)
     runs = await db.ingest_history(conn, limit)
@@ -228,11 +260,14 @@ async def chat_completions(request: Request, conn: psycopg.AsyncConnection = Dep
             log.exception("retrieval failed; answering without context")
             hits = []
         context, sources = build_context(hits)
-        log.info("retrieved %d chunks in %.2fs for %r", len(sources), time.monotonic() - t0,
-                 query[:80])
+        log.info(
+            "retrieved %d chunks in %.2fs for %r", len(sources), time.monotonic() - t0, query[:80]
+        )
         if sources:
-            log.info("source links: %s", ", ".join(
-                f"[{s['n']}] {s['uri'] or s['source_id']}" for s in sources))
+            log.info(
+                "source links: %s",
+                ", ".join(f"[{s['n']}] {s['uri'] or s['source_id']}" for s in sources),
+            )
         system = {"role": "system", "content": SYSTEM_PROMPT.format(context=context or "(none)")}
         # keep a client-provided system prompt, but put ours first
         messages = [system] + messages
@@ -243,11 +278,7 @@ async def chat_completions(request: Request, conn: psycopg.AsyncConnection = Dep
         return StreamingResponse(
             chat_stream(http, body), media_type="text/event-stream", headers=headers
         )
-    try:
-        result = await chat(http, body)
-    except httpx.HTTPStatusError as e:
-        return JSONResponse(status_code=e.response.status_code,
-                            content={"error": {"message": e.response.text}})
+    result = await chat(http, body)  # upstream failures -> json_upstream_error
     result["model"] = requested_model or settings.served_model_id
     result["raginis"] = {"sources": sources}
     return JSONResponse(result)
@@ -256,9 +287,15 @@ async def chat_completions(request: Request, conn: psycopg.AsyncConnection = Dep
 def main() -> None:
     import uvicorn
 
-    logging.basicConfig(level=settings.log_level.upper(),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    uvicorn.run("raginis.server:app", host=settings.host, port=settings.port, log_level="info")
+    logging.basicConfig(
+        level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    uvicorn.run(
+        "raginis.server:app",
+        host=settings.host,
+        port=settings.port,
+        log_level=settings.log_level.lower(),
+    )
 
 
 if __name__ == "__main__":

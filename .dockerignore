@@ -3,8 +3,14 @@
 .venv
 __pycache__
 *.pyc
+*.egg-info
+.pytest_cache
+.ruff_cache
+.vscode
+*.code-workspace
 tests
 docs
 scripts
+integrations
 .github
-.pytest_cache
+docker-compose*

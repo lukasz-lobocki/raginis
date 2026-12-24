@@ -28,7 +28,11 @@ What "incremental" means on each run:
 | changed version but identical text | metadata refreshed, embeddings kept |
 | identical text already indexed from another document / source | stored as `duplicate_of`, no chunks |
 | document gone from the source | removed from the index (unless `--no-prune`) |
-| unsupported / oversize / scanned-without-text | skipped with a warning, counted as `failed` |
+| scanned PDF without text, corrupt file, fetch / embedding error | counted as `failed`; a previously indexed version of that document is kept |
+| unsupported extension or above `RAGINIS_MAX_FILE_BYTES` | never listed: skipped silently (a warning for oversize), not counted |
+
+When a document's text changes, or the document is pruned, any documents that were recorded as
+duplicates of it inherit its chunks, so their content stays searchable.
 
 Exit code is non-zero if any document failed, so timers/cron can alert on it.
 
@@ -68,6 +72,7 @@ journalctl -u raginis-ingest.service -n 50
 ```bash
 scripts/status.sh                                    # /healthz counters + last 10 ingest runs
 scripts/search.sh "car insurance premium"            # raw hybrid retrieval, no LLM
+scripts/search.sh "car insurance premium" 5 paperless  # top 5, one source only
 docker compose exec db psql -U raginis -d raginis
 ```
 
@@ -127,12 +132,12 @@ the `X-Raginis-Sources` response header. `GET /v1/search?q=…&k=5` returns raw 
 | Task | Command |
 |------|---------|
 | Upgrade | `docker compose pull && docker compose up -d` |
-| Pin a version | `RAGINIS_TAG=0.1.0` in `.env` |
+| Pin a version | `RAGINIS_TAG=2.4.0` in `.env` |
 | Logs | `docker compose logs -f raginis` |
 | Rebuild index after changing chunking/embedding settings | `scripts/ingest.sh --full` |
 | Apply a changed `RAGINIS_*_PUBLIC_URL` to already-indexed documents | `scripts/ingest.sh --refresh-uris` |
 | Backup | `docker compose exec -T db pg_dump -U raginis raginis | gzip > raginis.sql.gz` |
-| Wipe and start over | `docker compose down -v && docker compose up -d && scripts/ingest.sh` |
+| Wipe and start over | `docker compose down`, delete the Postgres data directory mounted in `docker-compose.yml` (`/media/storage/raginis/pgdata`), `docker compose up -d && scripts/ingest.sh` |
 
 ## 4. Troubleshooting
 
@@ -141,6 +146,8 @@ the `X-Raginis-Sources` response header. `GET /v1/search?q=…&k=5` returns raw 
 | `raginis` not listed in Open WebUI | URL must end in `/v1`; from a container `localhost` is not the host — use `dock.lan`. Check `curl http://dock.lan:8080/v1/models`. |
 | `401 invalid api key` | `RAGINIS_API_KEY` is set; put the same value in the Open WebUI connection. |
 | `embedding dimension X != configured 768` | wrong embedding model on the gateway; fix `RAGINIS_EMBEDDING_MODEL` or the gateway alias. |
+| `502 upstream_error` from `/v1/search` or `/v1/chat/completions` | the inference server is unreachable or failed; check `RAGINIS_OPENAI_BASE_URL` and the gateway logs. |
+| `/v1/stats` shows a run as `still running` long after it ended | the ingest container was killed mid-run (missing credentials no longer leave such rows); `UPDATE ingest_runs SET finished_at=now(), error='aborted' WHERE finished_at IS NULL;` |
 | Ingest: `RAGINIS_NEXTCLOUD_USER / PASSWORD are required` | fill `.env`; the compose `ingest` service reads it via `env_file`. |
 | Links in answers point at an address your browser cannot open | set `RAGINIS_NEXTCLOUD_PUBLIC_URL` / `RAGINIS_PAPERLESS_PUBLIC_URL`, restart, then `scripts/ingest.sh --refresh-uris`. |
 | Ingest: `401` from Nextcloud | app password revoked / 2FA — create a new app password. |

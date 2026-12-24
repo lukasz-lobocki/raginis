@@ -78,9 +78,7 @@ def touch_document(
 ) -> None:
     """Mark a skipped document as seen and keep its citation link current, so a change of
     RAGINIS_*_PUBLIC_URL takes effect on the next run without re-extracting anything."""
-    conn.execute(
-        "UPDATE documents SET last_seen_at=%s, uri=%s WHERE id=%s", (started, uri, doc_id)
-    )
+    conn.execute("UPDATE documents SET last_seen_at=%s, uri=%s WHERE id=%s", (started, uri, doc_id))
 
 
 def iter_documents(conn: psycopg.Connection, source: str) -> list[StoredDoc]:
@@ -126,14 +124,47 @@ def upsert_document(
             indexed_at=now(), last_seen_at=EXCLUDED.last_seen_at
         RETURNING id
         """,
-        (source, source_id, title, uri, mime, version, sha, duplicate_of,
-         json.dumps(metadata), seen_at),
+        (
+            source,
+            source_id,
+            title,
+            uri,
+            mime,
+            version,
+            sha,
+            duplicate_of,
+            json.dumps(metadata),
+            seen_at,
+        ),
     ).fetchone()
     return row["id"]
 
 
 def delete_chunks(conn: psycopg.Connection, doc_id: int) -> None:
     conn.execute("DELETE FROM chunks WHERE document_id=%s", (doc_id,))
+
+
+def promote_duplicates(conn: psycopg.Connection, doc_id: int) -> int | None:
+    """Hand the chunks of `doc_id` over to one of its duplicates before they are replaced or
+    deleted, so documents recorded as `duplicate_of` it never end up chunk-less and unsearchable.
+
+    The lowest-id duplicate becomes the heir: it receives the chunks and stops being a duplicate,
+    the remaining duplicates are re-pointed at it. Returns the heir's id, or None when nothing
+    depended on this document.
+    """
+    row = conn.execute(
+        "SELECT id FROM documents WHERE duplicate_of=%s ORDER BY id LIMIT 1", (doc_id,)
+    ).fetchone()
+    if not row:
+        return None
+    heir = row["id"]
+    conn.execute("UPDATE chunks SET document_id=%s WHERE document_id=%s", (heir, doc_id))
+    conn.execute(
+        "UPDATE documents SET duplicate_of=%s WHERE duplicate_of=%s AND id<>%s",
+        (heir, doc_id, heir),
+    )
+    conn.execute("UPDATE documents SET duplicate_of=NULL WHERE id=%s", (heir,))
+    return heir
 
 
 def replace_chunks(
@@ -147,12 +178,22 @@ def replace_chunks(
         cur.executemany(
             "INSERT INTO chunks (document_id, ord, heading, content, embedding) "
             "VALUES (%s,%s,%s,%s,%s)",
-            [(doc_id, ord_, heading, content, emb)
-             for (ord_, heading, content), emb in zip(chunks, embeddings, strict=True)],
+            [
+                (doc_id, ord_, heading, content, emb)
+                for (ord_, heading, content), emb in zip(chunks, embeddings, strict=True)
+            ],
         )
 
 
 def prune_unseen(conn: psycopg.Connection, source: str, started: datetime) -> int:
+    """Delete documents the source no longer lists. Their chunks are first handed to a
+    duplicate, if any, so identical content indexed elsewhere stays searchable."""
+    rows = conn.execute(
+        "SELECT id FROM documents WHERE source=%s AND last_seen_at < %s ORDER BY id",
+        (source, started),
+    ).fetchall()
+    for r in rows:
+        promote_duplicates(conn, r["id"])
     cur = conn.execute(
         "DELETE FROM documents WHERE source=%s AND last_seen_at < %s", (source, started)
     )
@@ -173,8 +214,15 @@ def finish_run(
     conn.execute(
         "UPDATE ingest_runs SET finished_at=now(), seen=%s, indexed=%s, skipped=%s, failed=%s, "
         "pruned=%s, error=%s WHERE id=%s",
-        (stats.get("seen", 0), stats.get("indexed", 0), stats.get("skipped", 0),
-         stats.get("failed", 0), stats.get("pruned", 0), error, run_id),
+        (
+            stats.get("seen", 0),
+            stats.get("indexed", 0),
+            stats.get("skipped", 0),
+            stats.get("failed", 0),
+            stats.get("pruned", 0),
+            error,
+            run_id,
+        ),
     )
     conn.commit()
 
@@ -264,6 +312,7 @@ class ChunkRow:
     ord: int
     heading: str | None
     content: str
+    truncated: bool
 
 
 @dataclass
@@ -284,6 +333,13 @@ def clamp(value: int | None, default: int, maximum: int) -> int:
     """Bound a client-supplied count: unset -> default, never below 1 nor above `maximum`."""
     value = default if value is None else value
     return max(1, min(value, maximum))
+
+
+def truncate(text: str, max_chars: int) -> tuple[str, bool]:
+    """Cap a passage for the API; the flag tells the client that text was cut."""
+    if len(text) <= max_chars:
+        return text, False
+    return text[:max_chars] + "…", True
 
 
 async def list_documents(
@@ -312,9 +368,7 @@ async def list_documents(
     """
     like = f"{mime}%" if mime else None
     rows = await (
-        await conn.execute(
-            sql, (source, source, like, like, query, query, query, limit, offset)
-        )
+        await conn.execute(sql, (source, source, like, like, query, query, query, limit, offset))
     ).fetchall()
     total = rows[0]["total"] if rows else 0
     return [DocumentRow(**{k: r[k] for k in DocumentRow.__dataclass_fields__}) for r in rows], total
@@ -344,15 +398,18 @@ async def get_document_full(
             (doc_id,),
         )
     ).fetchall()
-    chunks = [
-        ChunkRow(
-            id=r["id"],
-            ord=r["ord"],
-            heading=r["heading"],
-            content=r["content"][:max_chars] + ("…" if len(r["content"]) > max_chars else ""),
+    chunks = []
+    for r in rows:
+        content, truncated = truncate(r["content"], max_chars)
+        chunks.append(
+            ChunkRow(
+                id=r["id"],
+                ord=r["ord"],
+                heading=r["heading"],
+                content=content,
+                truncated=truncated,
+            )
         )
-        for r in rows
-    ]
     return DocumentRow(**doc), chunks
 
 

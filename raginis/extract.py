@@ -1,15 +1,14 @@
 """Document -> DoclingDocument -> packed text chunks.
 
 Everything here runs offline. Docling's model-free SimplePipeline handles DOCX/PPTX/MD/TXT,
-Outlook .msg and RFC 822 .eml; PDF text layers are read with pypdfium2 (no layout/OCR models)
+Outlook .msg and RFC 822 .eml (its mail-parser backend decodes legacy charsets and
+transfer encodings itself); PDF text layers are read with pypdfium2 (no layout/OCR models)
 and converted to Markdown before being handed to Docling so that chunking is uniform across
 all formats.
 """
 
 from __future__ import annotations
 
-import email.generator
-import email.policy
 import io
 import logging
 import re
@@ -78,7 +77,11 @@ def pdf_to_markdown(data: bytes) -> str:
         for i in range(len(pdf)):
             page = pdf[i]
             try:
-                text = page.get_textpage().get_text_bounded()
+                textpage = page.get_textpage()
+                try:
+                    text = textpage.get_text_bounded()
+                finally:
+                    textpage.close()
             finally:
                 page.close()
             text = _normalise_pdf_text(text)
@@ -87,46 +90,6 @@ def pdf_to_markdown(data: bytes) -> str:
     finally:
         pdf.close()
     return "\n\n".join(parts)
-
-
-# ----------------------------------------------------------------------------- email
-
-
-def eml_to_utf8(data: bytes) -> bytes:
-    """Best-effort normalisation of an RFC 822 message to UTF-8.
-
-    RFC 5322 allows legacy charsets (ISO-8859-1, windows-1250, ...); Docling's email backend
-    expects UTF-8. Try the charset declared in Content-Type first, then UTF-8 strict, then
-    UTF-8 with replacement — never raises.
-    """
-    try:
-        msg = email.message_from_bytes(data, policy=email.policy.default)
-        charset = msg.get_param("charset", header="content-type")
-    except Exception:
-        charset = None
-    if charset:
-        try:
-            # decode the raw bytes ourselves: the policy parser may already have lossily
-            # decoded the body using a different (default) charset
-            decoded = data.decode(charset)
-        except (LookupError, UnicodeDecodeError):
-            pass
-        else:
-            # re-parse with compat32 and drop the now-stale charset header so the body
-            # serialises as plain UTF-8 (the default policy would drop non-ASCII)
-            try:
-                msg = email.message_from_string(decoded, policy=email.policy.compat32)
-                if "content-type" in msg:
-                    del msg["content-type"]
-                buf = io.StringIO()
-                email.generator.Generator(buf).flatten(msg)
-                return buf.getvalue().encode("utf-8")
-            except Exception:
-                pass
-    try:
-        return data.decode("utf-8").encode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode("utf-8", errors="replace").encode("utf-8")
 
 
 def _normalise_pdf_text(text: str) -> str:
@@ -157,8 +120,6 @@ def to_docling_document(name: str, data: bytes) -> DoclingDocument:
     elif ext == ".txt":
         # Docling maps .txt onto its Markdown backend; make sure it is valid UTF-8 first.
         data = data.decode("utf-8", errors="replace").encode("utf-8")
-    elif ext == ".eml":
-        data = eml_to_utf8(data)
     result = _converter().convert(
         DocumentStream(name=name, stream=io.BytesIO(data)), raises_on_error=False
     )
@@ -216,8 +177,8 @@ def chunk_document(doc: DoclingDocument, title: str | None = None) -> list[Chunk
                 packed[-1] = (ph, pt + "\n\n" + text)
                 continue
             if len(pt) < min_chars and len(pt) + len(text) + 2 <= max_chars:
-                merged_heading = ph if ph == heading else (ph or heading)
-                packed[-1] = (merged_heading, pt + "\n\n" + text)
+                # headings differ here (equal ones were merged above); keep the earlier one
+                packed[-1] = (ph or heading, pt + "\n\n" + text)
                 continue
         packed.append((heading, text))
 

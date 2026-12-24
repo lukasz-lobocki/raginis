@@ -22,7 +22,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e ".[dev]"
-      - run: ruff check raginis tests
+      - run: ruff check raginis tests integrations
+      - run: ruff format --check raginis tests integrations
       - run: pytest -q
 
   publish:

@@ -5,6 +5,10 @@ Incremental by design:
   * changed version but identical text hash   -> metadata refreshed, no re-embedding
   * identical text already indexed elsewhere  -> recorded as duplicate_of, no chunks stored
   * documents no longer listed by the source  -> pruned (unless --no-prune)
+  * fetch / extraction / embedding fails      -> counted as failed, previous version kept
+
+When the text of a document changes or the document is pruned, documents that were duplicates
+of it inherit its chunks, so nothing indexed ever becomes unsearchable.
 
 `--refresh-uris` is a separate mode: it crawls nothing and needs no source credentials, it only
 rewrites the citation links in `documents.uri` from the current
@@ -25,27 +29,33 @@ from raginis import db
 from raginis.config import settings
 from raginis.extract import ExtractionError, extract_chunks
 from raginis.llm import embed_sync, format_document
-from raginis.sources import SOURCE_NAMES, Source, SourceItem, nextcloud, paperless
+from raginis.sources import SOURCE_NAMES, Source, SourceItem
+from raginis.sources.nextcloud import NextcloudSource
+from raginis.sources.paperless import PaperlessSource
 
 log = logging.getLogger("raginis.ingest")
 
+SOURCES: dict[str, type[Source]] = {
+    NextcloudSource.name: NextcloudSource,
+    PaperlessSource.name: PaperlessSource,
+}
+assert set(SOURCES) == set(SOURCE_NAMES)
+
+
+def _source_class(name: str) -> type[Source]:
+    try:
+        return SOURCES[name]
+    except KeyError:
+        raise ValueError(name) from None
+
 
 def _make_source(name: str) -> Source:
-    if name == "nextcloud":
-        return nextcloud.NextcloudSource()
-    if name == "paperless":
-        return paperless.PaperlessSource()
-    raise ValueError(name)
+    return _source_class(name)()
 
 
 def rebuild_uri(name: str, doc: db.StoredDoc) -> str | None:
     """Citation link of an already indexed document, rebuilt from stored data only."""
-    if name == "nextcloud":
-        fileid = doc.meta.get("fileid") or ""
-        return nextcloud.citation_link(fileid) if fileid else None
-    if name == "paperless":
-        return paperless.citation_link(doc.source_id)
-    raise ValueError(name)
+    return _source_class(name).rebuild_uri(doc.source_id, doc.meta)
 
 
 def refresh_uris(conn, name: str) -> Counter:
@@ -82,8 +92,15 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
     canonical = "\n".join(c.text for c in chunks)
     sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     record = dict(
-        source=item.source, source_id=item.source_id, title=item.title, uri=item.uri,
-        mime=item.mime, version=item.version, sha=sha, metadata=item.metadata, seen_at=started,
+        source=item.source,
+        source_id=item.source_id,
+        title=item.title,
+        uri=item.uri,
+        mime=item.mime,
+        version=item.version,
+        sha=sha,
+        metadata=item.metadata,
+        seen_at=started,
     )
 
     if existing and existing.content_sha256 == sha and not full:
@@ -91,6 +108,14 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
         db.upsert_document(conn, **record, duplicate_of=existing.duplicate_of)
         conn.commit()
         return "skipped"
+
+    if existing and existing.content_sha256 != sha:
+        # the text is about to change: documents that were duplicates of the old text must not
+        # be left pointing at it (and chunk-less) -> hand the old chunks over to one of them.
+        # (--full with identical text re-embeds in place; the duplicates stay valid.)
+        heir = db.promote_duplicates(conn, existing.id)
+        if heir is not None:
+            log.info("old content of %s now lives under #%d", item.source_id, heir)
 
     dup_of = db.find_by_sha(conn, sha, existing.id if existing else None)
     doc_id = db.upsert_document(conn, **record, duplicate_of=dup_of)
@@ -110,12 +135,22 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
     return "indexed"
 
 
+def _keep_previous(conn, item: SourceItem, started: datetime) -> None:
+    """After a failed re-index, mark the already indexed version as seen so pruning keeps it:
+    stale-but-searchable beats gone."""
+    existing = db.get_document(conn, item.source, item.source_id)
+    if existing:
+        db.touch_document(conn, existing.id, started, item.uri)
+        conn.commit()
+        log.info("keeping previously indexed version of %s", item.source_id)
+
+
 def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
     stats: Counter = Counter()
     started = datetime.now(UTC)
+    source = _make_source(name)  # may raise (missing credentials): no run row is recorded then
     run_id = db.start_run(conn, name)
     error: str | None = None
-    source = _make_source(name)
     try:
         for item in source.list():
             stats["seen"] += 1
@@ -125,10 +160,12 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
                 conn.rollback()
                 stats["failed"] += 1
                 log.warning("extract failed %s: %s", item.source_id, e)
+                _keep_previous(conn, item, started)
             except Exception:
                 conn.rollback()
                 stats["failed"] += 1
                 log.exception("failed %s", item.source_id)
+                _keep_previous(conn, item, started)
         if prune:
             stats["pruned"] = db.prune_unseen(conn, name, started)
             conn.commit()
@@ -151,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
         "--refresh-uris",
         action="store_true",
         help="only rewrite stored citation links from RAGINIS_*_PUBLIC_URL; no crawling,"
-             " no credentials, no re-embedding",
+        " no credentials, no re-embedding",
     )
     p.add_argument("--log-level", default=settings.log_level)
     args = p.parse_args(argv)
@@ -162,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.refresh_uris and (args.full or args.no_prune):
         log.warning("--refresh-uris only rewrites links; --full / --no-prune are ignored")
 
-    names = ["nextcloud", "paperless"] if args.source == "all" else [args.source]
+    names = list(SOURCE_NAMES) if args.source == "all" else [args.source]
     rc = 0
     with db.connect() as conn:
         for name in names:

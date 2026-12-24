@@ -30,6 +30,11 @@ def citation_link(document_id: str | int) -> str:
 class PaperlessSource:
     name = "paperless"
 
+    @staticmethod
+    def rebuild_uri(source_id: str, metadata: dict[str, Any]) -> str | None:
+        """Citation link from stored data only (for `raginis-ingest --refresh-uris`)."""
+        return citation_link(source_id)
+
     def __init__(self) -> None:
         if not settings.paperless_token:
             raise RuntimeError("RAGINIS_PAPERLESS_TOKEN is required")
@@ -44,6 +49,9 @@ class PaperlessSource:
             follow_redirects=True,
         )
         self._names: dict[str, dict[int, str]] = {}
+        # OCR text of listed documents, keyed by source_id, handed out once by fetch(); kept out
+        # of SourceItem.metadata so it can never end up in the documents.metadata jsonb.
+        self._content: dict[str, str] = {}
 
     # Resolve ids -> names once per run so chunks carry human-readable metadata.
     def _lookup(self, endpoint: str) -> dict[int, str]:
@@ -61,8 +69,7 @@ class PaperlessSource:
 
     def list(self) -> Iterator[SourceItem]:
         url: str | None = (
-            f"/api/documents/?page_size={settings.paperless_page_size}"
-            f"&ordering=id&fields={FIELDS}"
+            f"/api/documents/?page_size={settings.paperless_page_size}&ordering=id&fields={FIELDS}"
         )
         while url:
             r = self.client.get(url)
@@ -76,6 +83,8 @@ class PaperlessSource:
         tags = [self._lookup("tags").get(t, str(t)) for t in d.get("tags") or []]
         corr = d.get("correspondent")
         dtype = d.get("document_type")
+        source_id = str(d["id"])
+        self._content[source_id] = d.get("content") or ""
         meta = {
             "created": d.get("created"),
             "added": d.get("added"),
@@ -85,11 +94,10 @@ class PaperlessSource:
             "document_type": self._lookup("document_types").get(dtype) if dtype else None,
             "tags": tags,
             "page_count": d.get("page_count"),
-            "_content": d.get("content") or "",
         }
         return SourceItem(
             source=self.name,
-            source_id=str(d["id"]),
+            source_id=source_id,
             title=d.get("title") or d.get("original_file_name") or f"document {d['id']}",
             name=f"paperless-{d['id']}.md",
             version=str(d.get("modified") or ""),
@@ -100,7 +108,7 @@ class PaperlessSource:
 
     def fetch(self, item: SourceItem) -> bytes:
         """Already OCR'd text wrapped in a small Markdown header; `item.name` ends in .md."""
-        content = item.metadata.pop("_content", "")
+        content = self._content.pop(item.source_id, "")
         header = [f"# {item.title}"]
         for key in ("correspondent", "document_type", "created"):
             if item.metadata.get(key):
