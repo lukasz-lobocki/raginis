@@ -1,0 +1,134 @@
+[
+    {
+        "version_id": "265072b3-f98c-4a49-b4e9-58b95fb23999",
+        "id": "raginis",
+        "user_id": "bb4589b7-ca3b-4b9e-a92e-b907b808d323",
+        "name": "Raginis",
+        "meta": {
+            "i18n": {},
+            "description": "Search the raginis pgvector index (Nextcloud + Paperless-ngx documents) on demand.",
+            "manifest": {
+                "title": "raginis",
+                "author": "lukasz-lobocki",
+                "description": "Search the raginis pgvector index (Nextcloud + Paperless-ngx documents) on demand.",
+                "version": "1.0.0",
+                "license": "MIT",
+                "categories": "[rag, documents, search]"
+            },
+            "has_user_valves": false
+        },
+        "is_active": true,
+        "access_grants": [],
+        "updated_at": 1798127342,
+        "created_at": 1798127342,
+        "user": null,
+        "write_access": true,
+        "content": "\"\"\"\ntitle: raginis\nauthor: lukasz-lobocki\ndescription: Search the raginis pgvector index (Nextcloud + Paperless-ngx documents) on demand.\nversion: 1.0.0\nlicense: MIT\ncategories: [rag, documents, search]\n---\nTool for Open WebUI that queries a running raginis server through its read-only JSON API.\n\nUnlike the `raginis` chat model, which retrieves automatically on every message, these functions\nare called by the model itself: it can search, browse what is indexed, open a whole document,\nfind related material and check how fresh the index is.\n\nInstall\n-------\nAdmin Panel -> Functions -> \"+\" -> type **Tool** -> paste this file -> Save -> switch it on.\nThen open the tool's settings and set **Base URL**, e.g. `http://dock.lan:8080/v1`\n(or `http://raginis:8080/v1` when Open WebUI shares the raginis Docker network), plus the\n**Api Key** if `RAGINIS_API_KEY` is set.\n\nSandbox notes (this file is written to pass the Monty tool sandbox)\n------------------------------------------------------------------\n* every public method is `async def`, there are no third-party imports and no `requirements:`\n  frontmatter, both of which the sandbox rejects at save time;\n* the only way out of the sandbox is the injected\n  `http_request(method, url, params=None, headers=None, json=None, data=None)`, which validates the\n  URL. Reaching a **private / LAN** raginis address therefore needs `ENABLE_LOCAL_WEB_FETCH=true`\n  (or a matching `WEB_FETCH_FILTER_LIST` entry) in the Open WebUI container, otherwise requests are\n  refused before they leave it;\n* Valves defaults must be plain literals, so configuration lives here only - `os.getenv` is not\n  available inside the sandbox.\n\nNothing here writes to the index; ingestion stays `scripts/ingest.sh`.\n\"\"\"\n\nfrom pydantic import BaseModel, Field\n\n\nclass Tools:\n    class Valves(BaseModel):\n        base_url: str = Field(\n            default=\"http://localhost:8080/v1\",\n            description=\"raginis API root, including /v1, e.g. http://dock.lan:8080/v1\",\n        )\n        api_key: str = Field(\n            default=\"\",\n            description=\"Bearer token matching RAGINIS_API_KEY; empty when auth is disabled\",\n        )\n        top_k: int = Field(\n            default=6,\n            description=\"Passages returned by raginis_search when the model does not ask for k\",\n        )\n        max_chars: int = Field(\n            default=1200,\n            description=\"Character cap per passage, keeps the model context small\",\n        )\n        show_links: bool = Field(\n            default=True,\n            description=\"Include Nextcloud / Paperless deep links in results\",\n        )\n\n    def __init__(self) -> None:\n        self.valves = self.Valves()\n\n    # ---------------------------------------------------------------- internals\n\n    def _url(self, path: str) -> str:\n        return self.valves.base_url.rstrip(\"/\") + path\n\n    def _headers(self) -> dict:\n        if self.valves.api_key:\n            return {\"Authorization\": \"Bearer \" + self.valves.api_key}\n        return {}\n\n    async def _get(self, path: str, params: dict) -> tuple:\n        \"\"\"GET one endpoint through the sandbox network bridge -> (data, error_message).\"\"\"\n        clean = {k: v for k, v in params.items() if v is not None}\n        try:\n            resp = await http_request(  # noqa: F821 - injected by the Open WebUI tool sandbox\n                \"GET\", self._url(path), params=clean, headers=self._headers()\n            )\n        except NameError:\n            return None, (\n                \"http_request() is not available: enable the Open WebUI tool sandbox (Monty) \"\n                \"for tools, or run this function unsandboxed with a network library.\"\n            )\n        except (\n            Exception\n        ) as e:  # DNS, connection refused, timeout, URL filtered by SSRF checks ...\n            return None, f\"cannot reach raginis at {self._url(path)}: {e}\"\n\n        status = resp.get(\"status\") or 0\n        data = resp.get(\"json\")\n        if status < 200 or status >= 300:\n            detail = \"\"\n            if isinstance(data, dict):\n                detail = str((data.get(\"error\") or {}).get(\"message\") or \"\")\n            return None, f\"raginis returned HTTP {status}\" + (\n                f\": {detail}\" if detail else \"\"\n            )\n        if data is None:\n            return (\n                None,\n                \"raginis answered with non-JSON text (is the Base URL pointing at /v1?)\",\n            )\n        return data, None\n\n    def _passages(self, hits: list) -> str:\n        lines = []\n        cap = self.valves.max_chars\n        for i, h in enumerate(hits, start=1):\n            title = h.get(\"title\") or h.get(\"source_id\") or \"(untitled)\"\n            head = f\"[{i}] {title} - {h.get('source')}/{h.get('source_id')}\"\n            if h.get(\"heading\"):\n                head += f\" § {h['heading']}\"\n            if self.valves.show_links and h.get(\"uri\"):\n                head += f\" ({h['uri']})\"\n            if h.get(\"score\") is not None:\n                head += f\" [score {round(float(h['score']), 4)}]\"\n            body = h.get(\"content\") or \"\"\n            if cap and len(body) > cap:\n                body = body[:cap] + \"…\"\n            lines.append(head + \"\\n\" + body)\n        return \"\\n\\n\".join(lines)\n\n    def _document_line(self, d: dict) -> str:\n        title = d.get(\"title\") or d.get(\"source_id\") or \"(untitled)\"\n        bits = [f\"id={d.get('id')}\", title, f\"{d.get('source')}/{d.get('source_id')}\"]\n        if d.get(\"mime\"):\n            bits.append(str(d[\"mime\"]))\n        bits.append(f\"{d.get('chunk_count', 0)} chunks\")\n        if d.get(\"indexed_at\"):\n            bits.append(f\"indexed {str(d['indexed_at'])[:10]}\")\n        if self.valves.show_links and d.get(\"uri\"):\n            bits.append(str(d[\"uri\"]))\n        return \" · \".join(bits)\n\n    # ---------------------------------------------------------------- tools\n\n    async def raginis_search(self, query: str, k: int = 0, source: str = \"\") -> str:\n        \"\"\"\n        Hybrid semantic + keyword search over the user's personal documents (Nextcloud files and\n        the Paperless-ngx archive) indexed in raginis. Use it for any question about those\n        documents. Returns numbered passages to cite as [n].\n\n        Args:\n            query: What to look for, in the language of the user's question, phrased as the\n                information needed rather than as keywords.\n            k: How many passages to return; 0 uses the tool default.\n            source: Restrict to \"nextcloud\" or \"paperless\"; empty means both.\n        \"\"\"\n        data, err = await self._get(\n            \"/search\",\n            {\n                \"q\": query,\n                \"k\": k or self.valves.top_k,\n                \"max_chars\": self.valves.max_chars,\n                \"source\": source or None,\n            },\n        )\n        if err:\n            return f\"Search failed. {err}\"\n        hits = data.get(\"hits\") or []\n        if not hits:\n            return (\n                f\"No passages found for {query!r}. Try different wording, another source, \"\n                \"or raginis_list_documents / raginis_index_status.\"\n            )\n        return f\"Found {len(hits)} passage(s) for {query!r}:\\n\\n\" + self._passages(hits)\n\n    async def raginis_list_documents(\n        self,\n        query: str = \"\",\n        source: str = \"\",\n        mime: str = \"\",\n        limit: int = 20,\n        offset: int = 0,\n    ) -> str:\n        \"\"\"\n        List which documents are indexed in raginis, newest first, each with its document id\n        (used by raginis_get_document). Use it to see what exists, to inventory a folder or a\n        correspondent, or when you do not know the exact wording to search for.\n\n        Args:\n            query: Case-insensitive match on document title or path/filename; empty = no filter.\n            source: \"nextcloud\" or \"paperless\"; empty means both.\n            mime: MIME prefix filter, e.g. \"application/pdf\"; empty = any.\n            limit: Maximum number of rows (the server caps it).\n            offset: Skip this many rows, to page through a longer list.\n        \"\"\"\n        data, err = await self._get(\n            \"/documents\",\n            {\n                \"q\": query or None,\n                \"source\": source or None,\n                \"mime\": mime or None,\n                \"limit\": limit,\n                \"offset\": offset,\n            },\n        )\n        if err:\n            return f\"Listing documents failed. {err}\"\n        docs = data.get(\"documents\") or []\n        if not docs:\n            return (\n                f\"No indexed documents match query={query!r}, source={source or 'any'}.\"\n            )\n        start = data.get(\"offset\", offset)\n        total = data.get(\"total\", len(docs))\n        head = f\"{total} matching document(s), showing {start}\\u2013{start + len(docs) - 1}:\"\n        return head + \"\\n\" + \"\\n\".join(self._document_line(d) for d in docs)\n\n    async def raginis_get_document(self, document_id: int, max_chars: int = 0) -> str:\n        \"\"\"\n        Read an indexed document in full: metadata, citation link and its chunks in reading order.\n        Use it after a search or raginis_list_documents gave you a document id and the retrieved\n        passages are not enough to answer.\n\n        Args:\n            document_id: The id shown in search or listing results.\n            max_chars: Character cap per chunk; 0 uses the server default.\n        \"\"\"\n        data, err = await self._get(\n            f\"/documents/{document_id}\", {\"max_chars\": max_chars or None}\n        )\n        if err:\n            return f\"Could not load document {document_id}. {err}\"\n        chunks = data.get(\"chunks\") or []\n        parts = [self._document_line(data)]\n        if not chunks:\n            return parts[0] + \"\\n(no text stored for this document)\"\n        budget = self.valves.max_chars * 8\n        used = 0\n        shown = 0\n        for c in chunks:\n            label = f\"--- chunk {c.get('ord')} ---\"\n            if c.get(\"heading\"):\n                label += f\" {c['heading']}\"\n            block = label + \"\\n\" + (c.get(\"content\") or \"\")\n            if used + len(block) > budget and used:\n                parts.append(f\"(… {len(chunks) - shown} further chunk(s) omitted)\")\n                break\n            used += len(block)\n            shown += 1\n            parts.append(block)\n        return \"\\n\".join(parts)\n\n    async def raginis_related(\n        self,\n        document_id: int = 0,\n        chunk_id: int = 0,\n        k: int = 0,\n        include_same_document: bool = False,\n    ) -> str:\n        \"\"\"\n        Find passages related to a document (its chunk embeddings averaged into one vector) or to a\n        single chunk. Use it to discover other documents on the same subject, or the rest of the\n        material around one promising passage.\n\n        Args:\n            document_id: Document to expand on - give this or chunk_id, never both.\n            chunk_id: Single chunk to expand on - give this or document_id, never both.\n            k: How many passages to return; 0 uses the tool default.\n            include_same_document: Also return passages from that same document.\n        \"\"\"\n        if bool(document_id) == bool(chunk_id):\n            return \"Provide exactly one of document_id or chunk_id.\"\n        data, err = await self._get(\n            \"/related\",\n            {\n                \"document_id\": document_id or None,\n                \"chunk_id\": chunk_id or None,\n                \"k\": k or self.valves.top_k,\n                \"same_document\": include_same_document,\n            },\n        )\n        if err:\n            return f\"Looking for related passages failed. {err}\"\n        hits = data.get(\"hits\") or []\n        if not hits:\n            return \"No related passages found.\"\n        return \"Related passages:\\n\\n\" + self._passages(hits)\n\n    async def raginis_index_status(self) -> str:\n        \"\"\"\n        Report the state of the raginis index: documents and chunks stored, duplicates, when it was\n        last ingested, and the recent ingestion runs including their failures. Use it when results\n        look stale or empty, or when the user asks what is indexed or whether ingestion worked.\n        \"\"\"\n        data, err = await self._get(\"/stats\", {})\n        if err:\n            return f\"Could not read index status. {err}\"\n        lines = [\n            f\"Documents: {data.get('documents')} ({data.get('duplicates')} of them duplicates)\",\n            f\"Chunks: {data.get('chunks')}\",\n            f\"Last ingest: {data.get('last_ingest') or 'never'}\",\n        ]\n        runs = data.get(\"runs\") or []\n        if runs:\n            lines.append(\"Recent runs:\")\n            for r in runs:\n                line = (\n                    f\"- {str(r.get('started_at'))[:19]} {r.get('source')}: seen {r.get('seen')},\"\n                    f\" indexed {r.get('indexed')}, skipped {r.get('skipped')},\"\n                    f\" failed {r.get('failed')}, pruned {r.get('pruned')},\"\n                    f\" {r.get('finished_at') or 'still running'}\"\n                )\n                if r.get(\"error\"):\n                    line += f\" ERROR: {r['error']}\"\n                lines.append(line)\n        return \"\\n\".join(lines)\n",
+        "specs": [
+            {
+                "name": "raginis_get_document",
+                "description": "Read an indexed document in full: metadata, citation link and its chunks in reading order.\nUse it after a search or raginis_list_documents gave you a document id and the retrieved\npassages are not enough to answer.\n\nArgs:\ndocument_id: The id shown in search or listing results.\nmax_chars: Character cap per chunk; 0 uses the server default.",
+                "parameters": {
+                    "properties": {
+                        "document_id": {
+                            "type": "integer"
+                        },
+                        "max_chars": {
+                            "default": 0,
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "document_id"
+                    ],
+                    "type": "object"
+                }
+            },
+            {
+                "name": "raginis_index_status",
+                "description": "Report the state of the raginis index: documents and chunks stored, duplicates, when it was\nlast ingested, and the recent ingestion runs including their failures. Use it when results\nlook stale or empty, or when the user asks what is indexed or whether ingestion worked.",
+                "parameters": {
+                    "properties": {},
+                    "type": "object"
+                }
+            },
+            {
+                "name": "raginis_list_documents",
+                "description": "List which documents are indexed in raginis, newest first, each with its document id\n(used by raginis_get_document). Use it to see what exists, to inventory a folder or a\ncorrespondent, or when you do not know the exact wording to search for.\n\nArgs:\nquery: Case-insensitive match on document title or path/filename; empty = no filter.\nsource: \"nextcloud\" or \"paperless\"; empty means both.\nmime: MIME prefix filter, e.g. \"application/pdf\"; empty = any.\nlimit: Maximum number of rows (the server caps it).\noffset: Skip this many rows, to page through a longer list.",
+                "parameters": {
+                    "properties": {
+                        "query": {
+                            "default": "",
+                            "type": "string"
+                        },
+                        "source": {
+                            "default": "",
+                            "type": "string"
+                        },
+                        "mime": {
+                            "default": "",
+                            "type": "string"
+                        },
+                        "limit": {
+                            "default": 20,
+                            "type": "integer"
+                        },
+                        "offset": {
+                            "default": 0,
+                            "type": "integer"
+                        }
+                    },
+                    "type": "object"
+                }
+            },
+            {
+                "name": "raginis_related",
+                "description": "Find passages related to a document (its chunk embeddings averaged into one vector) or to a\nsingle chunk. Use it to discover other documents on the same subject, or the rest of the\nmaterial around one promising passage.\n\nArgs:\ndocument_id: Document to expand on - give this or chunk_id, never both.\nchunk_id: Single chunk to expand on - give this or document_id, never both.\nk: How many passages to return; 0 uses the tool default.\ninclude_same_document: Also return passages from that same document.",
+                "parameters": {
+                    "properties": {
+                        "document_id": {
+                            "default": 0,
+                            "type": "integer"
+                        },
+                        "chunk_id": {
+                            "default": 0,
+                            "type": "integer"
+                        },
+                        "k": {
+                            "default": 0,
+                            "type": "integer"
+                        },
+                        "include_same_document": {
+                            "default": false,
+                            "type": "boolean"
+                        }
+                    },
+                    "type": "object"
+                }
+            },
+            {
+                "name": "raginis_search",
+                "description": "Hybrid semantic + keyword search over the user's personal documents (Nextcloud files and\nthe Paperless-ngx archive) indexed in raginis. Use it for any question about those\ndocuments. Returns numbered passages to cite as [n].\n\nArgs:\nquery: What to look for, in the language of the user's question, phrased as the\ninformation needed rather than as keywords.\nk: How many passages to return; 0 uses the tool default.\nsource: Restrict to \"nextcloud\" or \"paperless\"; empty means both.",
+                "parameters": {
+                    "properties": {
+                        "query": {
+                            "type": "string"
+                        },
+                        "k": {
+                            "default": 0,
+                            "type": "integer"
+                        },
+                        "source": {
+                            "default": "",
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "query"
+                    ],
+                    "type": "object"
+                }
+            }
+        ]
+    }
+]
