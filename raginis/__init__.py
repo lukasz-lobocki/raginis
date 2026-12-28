@@ -1,3 +1,3 @@
 """raginis - single-user homelab RAG over Nextcloud and Paperless-ngx."""
 
-__version__ = "2.4.1"
+__version__ = "2.4.3"
