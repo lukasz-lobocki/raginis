@@ -559,7 +559,7 @@ def test_plugin_formats_results_without_network():
         "document_id": 3,
         "k": tool.valves.top_k,
         "max_chars": tool.valves.max_chars,
-        "same_document": False,
+        "same_document": "false",
     }
 
     out = run(tool.raginis_index_status())
@@ -607,6 +607,27 @@ def test_plugin_sends_bearer_token_when_valve_set():
     ns["http_request"] = capture
     run(tool.raginis_search("x"))
     assert seen == {"Authorization": "Bearer secret"}
+
+
+def test_plugin_query_params_are_sandbox_safe_scalars():
+    """The sandbox http_request() only takes str/int/float query values - bools must be serialised."""
+    ns = _tool_namespace()
+    tool = ns["Tools"]()
+    seen: dict = {}
+
+    async def strict(method, url, params=None, headers=None, json=None, data=None):
+        for key, value in (params or {}).items():
+            if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                raise TypeError(f"Invalid variable type for {key}: {type(value)}")
+        seen.update(params or {})
+        return {"status": 200, "json": {"hits": []}}
+
+    ns["http_request"] = strict
+    assert run(tool.raginis_related(document_id=3)) == "No related passages found."
+    assert seen["same_document"] == "false"
+    seen.clear()
+    run(tool.raginis_related(chunk_id=5, include_same_document=True))
+    assert seen["same_document"] == "true"
 
 
 def test_plugin_survives_missing_http_request():

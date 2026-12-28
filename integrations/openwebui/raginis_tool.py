@@ -75,7 +75,12 @@ class Tools:
 
     async def _get(self, path: str, params: dict) -> tuple:
         """GET one endpoint through the sandbox network bridge -> (data, error_message)."""
-        clean = {k: v for k, v in params.items() if v is not None}
+        # The sandbox bridge only accepts str/int/float query values, so bools go as "true"/"false".
+        clean = {
+            k: (str(v).lower() if isinstance(v, bool) else v)
+            for k, v in params.items()
+            if v is not None
+        }
         try:
             resp = await http_request(  # noqa: F821 - injected by the Open WebUI tool sandbox
                 "GET", self._url(path), params=clean, headers=self._headers()
