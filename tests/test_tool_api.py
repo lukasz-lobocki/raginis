@@ -610,7 +610,7 @@ def test_plugin_sends_bearer_token_when_valve_set():
 
 
 def test_plugin_query_params_are_sandbox_safe_scalars():
-    """The sandbox http_request() only takes str/int/float query values - bools must be serialised."""
+    """The sandbox http_request() only takes str/int/float values - must be serialised."""
     ns = _tool_namespace()
     tool = ns["Tools"]()
     seen: dict = {}
