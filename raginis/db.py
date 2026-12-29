@@ -81,6 +81,16 @@ def touch_document(
     conn.execute("UPDATE documents SET last_seen_at=%s, uri=%s WHERE id=%s", (started, uri, doc_id))
 
 
+def touch_documents(conn: psycopg.Connection, ids: list[int], started: datetime) -> None:
+    """Batched variant of touch_document for the ingestion skip path: one UPDATE instead of one
+    per unchanged document. The shared `last_seen_at` is fine - it only marks "seen this run"."""
+    if not ids:
+        return
+    conn.execute(
+        "UPDATE documents SET last_seen_at=%s WHERE id = ANY(%s::bigint[])", (started, ids)
+    )
+
+
 def iter_documents(conn: psycopg.Connection, source: str) -> list[StoredDoc]:
     """All indexed documents of one source, for an offline link refresh."""
     rows = conn.execute(

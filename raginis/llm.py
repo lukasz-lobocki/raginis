@@ -56,19 +56,34 @@ def _parse_embeddings(payload: dict[str, Any], expected: int) -> list[list[float
     return vectors
 
 
+def _embed_batch(client: httpx.Client, batch: list[str]) -> list[list[float]]:
+    r = client.post("/embeddings", json={"model": settings.embedding_model, "input": batch})
+    r.raise_for_status()
+    return _parse_embeddings(r.json(), len(batch))
+
+
 def embed_sync(texts: Iterable[str]) -> list[list[float]]:
-    """Blocking embeddings call; used by the ingestion CLI."""
+    """Blocking embeddings call; used by the ingestion CLI.
+
+    Batches are posted concurrently (httpx.Client is thread-safe) so the embedding server stays
+    busy while other documents are still being fetched or extracted; results keep input order."""
     texts = list(texts)
     if not texts:
         return []
-    out: list[list[float]] = []
+    size = settings.embedding_batch_size
+    batches = [texts[i : i + size] for i in range(0, len(texts), size)]
+    workers = max(1, min(settings.embed_concurrency, len(batches)))
     with httpx.Client(**_client_kwargs()) as client:
-        for i in range(0, len(texts), settings.embedding_batch_size):
-            batch = texts[i : i + settings.embedding_batch_size]
-            r = client.post("/embeddings", json={"model": settings.embedding_model, "input": batch})
-            r.raise_for_status()
-            out.extend(_parse_embeddings(r.json(), len(batch)))
-    return out
+        if workers == 1:
+            out: list[list[float]] = []
+            for batch in batches:
+                out.extend(_embed_batch(client, batch))
+            return out
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(lambda b: _embed_batch(client, b), batches))
+    return [v for part in results for v in part]
 
 
 async def embed_query(client: httpx.AsyncClient, text: str) -> list[float]:
