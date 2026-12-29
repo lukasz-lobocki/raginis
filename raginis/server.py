@@ -290,8 +290,6 @@ def main() -> None:
     logging.basicConfig(
         level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    # Docling's per-document INFO chatter adds nothing here; keep its warnings.
-    logging.getLogger("docling").setLevel(logging.WARNING)
     uvicorn.run(
         "raginis.server:app",
         host=settings.host,

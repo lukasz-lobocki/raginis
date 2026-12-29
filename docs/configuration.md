@@ -84,7 +84,6 @@ http://dock.lan:4000/v1
 | `RAGINIS_EMBEDDING_MODEL` | embed-gemma:300m | |
 | `RAGINIS_EMBEDDING_DIMENSIONS` | 768 | must match the model AND db/init/001_schema.sql |
 | `RAGINIS_EMBEDDING_BATCH_SIZE` | 32 | texts per `/v1/embeddings` request during ingestion |
-| `RAGINIS_EMBED_CONCURRENCY` | 4 | embedding batches posted to the server at the same time |
 | `RAGINIS_CHAT_MODEL` | Qwen3.8-Flash | |
 | `RAGINIS_THINKING` | off | off / on / passthrough |
 | `RAGINIS_UPSTREAM_TIMEOUT_S` | 300 | seconds to wait for the inference server |
@@ -216,7 +215,6 @@ rebuild everything.
 | `RAGINIS_EXTENSIONS` | [".msg",".eml",".pdf",".docx",".pptx",".txt",".md"] | |
 | `RAGINIS_MAX_FILE_BYTES` | 104857600 | skip Nextcloud files above 100 MiB |
 | `RAGINIS_PAPERLESS_PAGE_SIZE` | 100 | documents per REST page while listing |
-| `RAGINIS_INGEST_WORKERS` | 4 | documents fetched + extracted in parallel (DB writes stay serial) |
 | `RAGINIS_LOG_LEVEL` | INFO | also the log level of the API server |
 
 Formats supported out of the box: `.msg` (Outlook) and `.eml` (RFC 822; body + headers via
