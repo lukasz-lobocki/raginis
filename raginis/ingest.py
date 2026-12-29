@@ -21,7 +21,6 @@ import argparse
 import hashlib
 import logging
 import sys
-import threading
 import time
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -37,10 +36,6 @@ from raginis.sources.nextcloud import NextcloudSource
 from raginis.sources.paperless import PaperlessSource
 
 log = logging.getLogger("raginis.ingest")
-
-# The psycopg connection is shared between prepare workers (read-only lookups) and the main
-# thread (all writes); this lock keeps two statements from being in flight at once.
-_DB_LOCK = threading.Lock()
 
 SOURCES: dict[str, type[Source]] = {
     NextcloudSource.name: NextcloudSource,
@@ -162,15 +157,18 @@ def _build_record(item: SourceItem, sha: str, started: datetime) -> dict:
     )
 
 
+def lookup_existing(conn, item: SourceItem) -> db.DocRecord | None:
+    """Read-only version check; must run on the connection's owning thread (the main thread),
+    never inside a prepare worker - psycopg connections are not thread-safe."""
+    return db.get_document(conn, item.source, item.source_id)
+
+
 def prepare_item(
     conn, source: Source, item: SourceItem, started: datetime, full: bool
 ) -> Prepared | None:
-    """Fetch and extract one document (no DB writes). Returns None when the document is
-    unchanged and only needs a batched touch. Safe to run in a worker thread: the only DB
-    access is the read-only lookup, guarded by _DB_LOCK so no statement overlaps with writes;
-    fetch + extraction are pure CPU/network work."""
-    with _DB_LOCK:
-        existing = db.get_document(conn, item.source, item.source_id)
+    """Sequential path: look up the stored record, then fetch + extract. Returns None when the
+    document is unchanged and only needs a batched touch."""
+    existing = lookup_existing(conn, item)
     if existing and not full and existing.version == item.version and item.version:
         return None
     return _fetch_and_extract(source, item, existing, started)
@@ -179,6 +177,7 @@ def prepare_item(
 def _fetch_and_extract(
     source: Source, item: SourceItem, existing: db.DocRecord | None, started: datetime
 ) -> Prepared:
+    """Pure network + CPU work, no DB access: safe to run in a worker thread."""
     chunks = extract_chunks(item.name, source.fetch(item), title=item.title)
     canonical = "\n".join(c.text for c in chunks)
     sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -297,11 +296,10 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
                 progress.report("failed (see traceback above)", item.source_id, level=logging.ERROR)
             _keep_previous(conn, item, started)
 
-        def commit(prep: Prepared | None, item: SourceItem) -> None:
+        def commit(prep: Prepared | None, item: SourceItem, existing: db.DocRecord | None) -> None:
             if prep is None:
                 # unchanged: batch the touch, but drain before anything that writes so a
                 # document is never pruned while its "seen" marker is still buffered.
-                existing = db.get_document(conn, item.source, item.source_id)
                 if existing is not None:
                     pending_touches.append(existing.id)
                 if len(pending_touches) >= _TOUCH_FLUSH_SIZE:
@@ -312,10 +310,20 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
             _flush_touches(conn, pending_touches, started)
             stats[commit_prepared(conn, prep, full, progress)] += 1
 
+        def skip_unchanged(item: SourceItem, existing: db.DocRecord | None) -> bool:
+            """True when the stored version matches and nothing needs fetching."""
+            if existing and not full and existing.version == item.version and item.version:
+                stats["seen"] += 1
+                commit(None, item, existing)
+                return True
+            return False
+
         def process(item: SourceItem) -> None:
             stats["seen"] += 1
             try:
-                commit(prepare_item(conn, source, item, started, full), item)
+                existing = lookup_existing(conn, item)
+                if not skip_unchanged(item, existing):
+                    commit(_fetch_and_extract(source, item, existing, started), item, existing)
             except Exception as e:
                 handle_failure(e, item)
 
@@ -327,9 +335,14 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
             # results are consumed in listing order so DB writes keep their original sequence.
             # Only a bounded window of documents is prepared ahead - the consumer embeds and
             # writes, so an unbounded backlog would pile up extracted text in memory.
-            def worker(item: SourceItem) -> tuple[SourceItem, Prepared | None, Exception | None]:
+            # The version lookup happens here on the main thread: workers must never touch
+            # the psycopg connection (not thread-safe; a lookup colliding with the consumer's
+            # COMMIT/ROLLBACK raises "another command is already in progress").
+            def worker(
+                item: SourceItem, existing: db.DocRecord | None
+            ) -> tuple[SourceItem, Prepared, Exception | None]:
                 try:
-                    return item, prepare_item(conn, source, item, started, full), None
+                    return item, _fetch_and_extract(source, item, existing, started), None
                 except Exception as e:  # handled by the consumer, which owns the connection
                     return item, None, e
 
@@ -339,14 +352,16 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
                 if exc is not None:
                     handle_failure(exc, item)
                 else:
-                    commit(prep, item)
+                    commit(prep, item, prep.existing)
 
             max_ahead = workers * 2
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 pending: deque = deque()
-                it = iter(items)
-                for item in it:
-                    pending.append(pool.submit(worker, item))
+                for item in items:
+                    existing = lookup_existing(conn, item)
+                    if skip_unchanged(item, existing):
+                        continue
+                    pending.append(pool.submit(worker, item, existing))
                     if len(pending) >= max_ahead:
                         consume(pending.popleft())
                 while pending:
