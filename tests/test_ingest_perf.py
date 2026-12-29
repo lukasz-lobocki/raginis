@@ -167,6 +167,39 @@ class FakeConnForRun:
         self.statements.append(("ROLLBACK", ()))
 
 
+def test_workers_never_touch_the_connection(monkeypatch, pl_settings):
+    """psycopg connections are not thread-safe: a lookup in a prepare worker colliding with
+    the consumer's COMMIT/ROLLBACK raises 'another command is already in progress'. The
+    version lookup must therefore happen on the main thread only."""
+    monkeypatch.setattr(settings, "ingest_workers", 4)
+    main_thread = threading.get_ident()
+    violations: list[str] = []
+
+    class ThreadGuardConn(FakeConnForRun):
+        def _guard(self):
+            if threading.get_ident() != main_thread:
+                violations.append(threading.current_thread().name)
+
+        def execute(self, sql, params=None):
+            self._guard()
+            return super().execute(sql, params)
+
+        def commit(self):
+            self._guard()
+            super().commit()
+
+        def rollback(self):
+            self._guard()
+            super().rollback()
+
+    conn = ThreadGuardConn()
+    src = FakeSrc(_items(24))
+    _wire_run(monkeypatch, conn, src)
+    stats = ingest.run_source(conn, "paperless", full=False, prune=True)
+    assert not violations, f"connection used from worker threads: {violations[:3]}"
+    assert stats["seen"] == 24 and stats["indexed"] == 24 and stats["failed"] == 0
+
+
 # --- concurrent embedding batches --------------------------------------------------
 
 
