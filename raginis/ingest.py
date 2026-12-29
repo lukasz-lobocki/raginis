@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import logging
 import sys
+import threading
 import time
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -36,6 +37,10 @@ from raginis.sources.nextcloud import NextcloudSource
 from raginis.sources.paperless import PaperlessSource
 
 log = logging.getLogger("raginis.ingest")
+
+# The psycopg connection is shared between prepare workers (read-only lookups) and the main
+# thread (all writes); this lock keeps two statements from being in flight at once.
+_DB_LOCK = threading.Lock()
 
 SOURCES: dict[str, type[Source]] = {
     NextcloudSource.name: NextcloudSource,
