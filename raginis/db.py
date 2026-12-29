@@ -81,6 +81,22 @@ def touch_document(
     conn.execute("UPDATE documents SET last_seen_at=%s, uri=%s WHERE id=%s", (started, uri, doc_id))
 
 
+def touch_documents(
+    conn: psycopg.Connection, rows: list[tuple[int, str | None]], started: datetime
+) -> None:
+    """Batched `touch_document` for the ingestion skip path: one UPDATE for many unchanged
+    documents, still refreshing each document's own citation link."""
+    if not rows:
+        return
+    ids = [doc_id for doc_id, _ in rows]
+    uris = [uri for _, uri in rows]
+    conn.execute(
+        "UPDATE documents AS d SET last_seen_at=%s, uri=u.uri "
+        "FROM unnest(%s::bigint[], %s::text[]) AS u(id, uri) WHERE d.id = u.id",
+        (started, ids, uris),
+    )
+
+
 def iter_documents(conn: psycopg.Connection, source: str) -> list[StoredDoc]:
     """All indexed documents of one source, for an offline link refresh."""
     rows = conn.execute(

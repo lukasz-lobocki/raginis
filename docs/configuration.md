@@ -84,6 +84,7 @@ http://dock.lan:4000/v1
 | `RAGINIS_EMBEDDING_MODEL` | embed-gemma:300m | |
 | `RAGINIS_EMBEDDING_DIMENSIONS` | 768 | must match the model AND db/init/001_schema.sql |
 | `RAGINIS_EMBEDDING_BATCH_SIZE` | 32 | texts per `/v1/embeddings` request during ingestion |
+| `RAGINIS_EMBED_CONCURRENCY` | 4 | embedding requests of one document in flight at the same time; 1 = one after another |
 | `RAGINIS_CHAT_MODEL` | Qwen3.8-Flash | |
 | `RAGINIS_THINKING` | off | off / on / passthrough |
 | `RAGINIS_UPSTREAM_TIMEOUT_S` | 300 | seconds to wait for the inference server |
@@ -215,6 +216,7 @@ rebuild everything.
 | `RAGINIS_EXTENSIONS` | [".msg",".eml",".pdf",".docx",".pptx",".txt",".md"] | |
 | `RAGINIS_MAX_FILE_BYTES` | 104857600 | skip Nextcloud files above 100 MiB |
 | `RAGINIS_PAPERLESS_PAGE_SIZE` | 100 | documents per REST page while listing |
+| `RAGINIS_INGEST_WORKERS` | 4 | documents downloaded + converted in parallel; database writes stay sequential. 1 = fully sequential |
 | `RAGINIS_LOG_LEVEL` | INFO | also the log level of the API server |
 
 Formats supported out of the box: `.msg` (Outlook) and `.eml` (RFC 822; body + headers via
@@ -223,3 +225,13 @@ Docling's email backend, which decodes legacy charsets and quoted-printable / ba
 Paperless, whose OCR text is used), `.docx`, `.pptx`, `.txt`, `.md`. Docling can also parse
 `.html`, `.xlsx`, `.csv` — add the extension to `RAGINIS_EXTENSIONS` and the matching
 `docling-slim[...]` extra to `pyproject.toml` / allowed formats in `raginis/extract.py`.
+
+### Ingestion throughput
+
+`RAGINIS_INGEST_WORKERS` threads download and convert documents while the main thread embeds
+and writes them in listing order, so raising it mostly helps when Nextcloud is slow to serve
+files or many PDFs/DOCX need converting; it also multiplies the memory held by documents in
+flight (at most `2 × workers` converted documents are buffered). `RAGINIS_EMBED_CONCURRENCY`
+only matters for documents with more than `RAGINIS_EMBEDDING_BATCH_SIZE` chunks — it posts
+their batches at once instead of one after another. Set both to `1` to reproduce the fully
+sequential behaviour, e.g. when the inference server or Nextcloud rate-limits concurrent requests.

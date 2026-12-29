@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import AsyncIterator, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
@@ -56,19 +57,62 @@ def _parse_embeddings(payload: dict[str, Any], expected: int) -> list[list[float
     return vectors
 
 
+def _embed_batch(client: httpx.Client, batch: list[str]) -> list[list[float]]:
+    r = client.post("/embeddings", json={"model": settings.embedding_model, "input": batch})
+    r.raise_for_status()
+    return _parse_embeddings(r.json(), len(batch))
+
+
+class Embedder:
+    """Blocking embeddings client for the ingestion CLI.
+
+    One `httpx.Client` (and its connection pool) serves a whole run instead of one per document,
+    and the `embedding_batch_size`-sized batches of a document are posted up to
+    `embed_concurrency` at a time so the embedding server is kept busy. Results are always
+    returned in input order. `httpx.Client` is thread-safe, so `embed()` may also be called from
+    several threads."""
+
+    def __init__(self, concurrency: int | None = None) -> None:
+        self.client = httpx.Client(**_client_kwargs())
+        self.concurrency = max(1, concurrency or settings.embed_concurrency)
+        self._pool = (
+            ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="embed")
+            if self.concurrency > 1
+            else None
+        )
+
+    def embed(self, texts: Iterable[str]) -> list[list[float]]:
+        texts = list(texts)
+        if not texts:
+            return []
+        size = settings.embedding_batch_size
+        batches = [texts[i : i + size] for i in range(0, len(texts), size)]
+        if self._pool is None or len(batches) == 1:
+            results = (_embed_batch(self.client, b) for b in batches)
+        else:
+            # executor.map yields in submission order whatever the completion order.
+            results = self._pool.map(lambda b: _embed_batch(self.client, b), batches)
+        out: list[list[float]] = []
+        for vectors in results:
+            out.extend(vectors)
+        return out
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.shutdown(wait=True)
+        self.client.close()
+
+    def __enter__(self) -> Embedder:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
 def embed_sync(texts: Iterable[str]) -> list[list[float]]:
-    """Blocking embeddings call; used by the ingestion CLI."""
-    texts = list(texts)
-    if not texts:
-        return []
-    out: list[list[float]] = []
-    with httpx.Client(**_client_kwargs()) as client:
-        for i in range(0, len(texts), settings.embedding_batch_size):
-            batch = texts[i : i + settings.embedding_batch_size]
-            r = client.post("/embeddings", json={"model": settings.embedding_model, "input": batch})
-            r.raise_for_status()
-            out.extend(_parse_embeddings(r.json(), len(batch)))
-    return out
+    """One-off blocking embeddings call (opens and closes its own client)."""
+    with Embedder() as embedder:
+        return embedder.embed(texts)
 
 
 async def embed_query(client: httpx.AsyncClient, text: str) -> list[float]:

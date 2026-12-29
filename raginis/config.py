@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     embedding_model: str = "embed-gemma:300m"
     embedding_dimensions: int = 768
     embedding_batch_size: int = 32
+    # Embedding batches of one document posted to the server at the same time (ingestion).
+    embed_concurrency: int = 4
     chat_model: str = "Qwen3.8-Flash"
     # "off" injects chat_template_kwargs.enable_thinking=false, "on" forces it on,
     # "passthrough" leaves whatever the client sent.
@@ -74,6 +76,9 @@ class Settings(BaseSettings):
         default_factory=lambda: [".msg", ".eml", ".pdf", ".docx", ".pptx", ".txt", ".md"]
     )
     max_file_bytes: int = 100 * 1024 * 1024
+    # Documents fetched + extracted in parallel during ingestion; all DB work stays on the
+    # main thread. 1 = fully sequential.
+    ingest_workers: int = 4
     log_level: str = "INFO"
 
     # --- citation link bases ---------------------------------------------------

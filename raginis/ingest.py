@@ -10,6 +10,11 @@ Incremental by design:
 When the text of a document changes or the document is pruned, documents that were duplicates
 of it inherit its chunks, so nothing indexed ever becomes unsearchable.
 
+Throughput: fetching and extraction run in RAGINIS_INGEST_WORKERS threads while this (main)
+thread owns the database connection and writes documents in listing order; the embedding
+batches of a document are posted RAGINIS_EMBED_CONCURRENCY at a time over one HTTP client;
+unchanged documents are marked as seen in batches.
+
 `--refresh-uris` is a separate mode: it crawls nothing and needs no source credentials, it only
 rewrites the citation links in `documents.uri` from the current
 RAGINIS_NEXTCLOUD_PUBLIC_URL / RAGINIS_PAPERLESS_PUBLIC_URL.
@@ -22,13 +27,15 @@ import hashlib
 import logging
 import sys
 import time
-from collections import Counter
+from collections import Counter, deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from raginis import db
 from raginis.config import settings
-from raginis.extract import ExtractionError, extract_chunks
-from raginis.llm import embed_sync, format_document
+from raginis.extract import Chunk, ExtractionError, extract_chunks
+from raginis.llm import Embedder, format_document
 from raginis.sources import SOURCE_NAMES, Source, SourceItem
 from raginis.sources.nextcloud import NextcloudSource
 from raginis.sources.paperless import PaperlessSource
@@ -81,17 +88,8 @@ def refresh_uris(conn, name: str) -> Counter:
     return stats
 
 
-def index_item(conn, source: Source, item: SourceItem, started: datetime, full: bool) -> str:
-    existing = db.get_document(conn, item.source, item.source_id)
-    if existing and not full and existing.version == item.version and item.version:
-        db.touch_document(conn, existing.id, started, item.uri)
-        conn.commit()
-        return "skipped"
-
-    chunks = extract_chunks(item.name, source.fetch(item), title=item.title)
-    canonical = "\n".join(c.text for c in chunks)
-    sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    record = dict(
+def _build_record(item: SourceItem, sha: str, started: datetime) -> dict:
+    return dict(
         source=item.source,
         source_id=item.source_id,
         title=item.title,
@@ -101,6 +99,43 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
         sha=sha,
         metadata=item.metadata,
         seen_at=started,
+    )
+
+
+@dataclass
+class Prepared:
+    """Output of the fetch + extract half of indexing, input of the DB half."""
+
+    item: SourceItem
+    existing: db.DocRecord | None
+    chunks: list[Chunk]
+    sha: str
+    record: dict
+
+
+def _is_unchanged(existing: db.DocRecord | None, item: SourceItem, full: bool) -> bool:
+    return bool(existing and not full and existing.version == item.version and item.version)
+
+
+def _fetch_and_extract(
+    source: Source, item: SourceItem, existing: db.DocRecord | None, started: datetime
+) -> Prepared:
+    """Network + CPU only, no DB access: safe to run in a worker thread."""
+    chunks = extract_chunks(item.name, source.fetch(item), title=item.title)
+    canonical = "\n".join(c.text for c in chunks)
+    sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return Prepared(item, existing, chunks, sha, _build_record(item, sha, started))
+
+
+def commit_prepared(conn, embedder: Embedder, prepared: Prepared, full: bool) -> str:
+    """DB half of indexing (plus embedding); must run on the thread owning `conn`. Decision
+    order: identical text -> promote duplicates -> dedupe by sha -> upsert -> embed."""
+    item, existing, chunks, sha, record = (
+        prepared.item,
+        prepared.existing,
+        prepared.chunks,
+        prepared.sha,
+        prepared.record,
     )
 
     if existing and existing.content_sha256 == sha and not full:
@@ -128,11 +163,32 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
             log.warning("no text extracted: %s <%s>", item.source_id, item.uri)
         return "indexed"
 
-    embeddings = embed_sync(format_document(c.embed_text, item.title) for c in chunks)
+    embeddings = embedder.embed(format_document(c.embed_text, item.title) for c in chunks)
     db.replace_chunks(conn, doc_id, [(c.ord, c.heading, c.text) for c in chunks], embeddings)
     conn.commit()
     log.info("indexed %s (%d chunks) <%s>", item.source_id, len(chunks), item.uri)
     return "indexed"
+
+
+def index_item(
+    conn,
+    source: Source,
+    item: SourceItem,
+    started: datetime,
+    full: bool,
+    embedder: Embedder | None = None,
+) -> str:
+    """Sequential single-document path: lookup, fetch + extract, then the DB half."""
+    existing = db.get_document(conn, item.source, item.source_id)
+    if _is_unchanged(existing, item, full):
+        db.touch_document(conn, existing.id, started, item.uri)
+        conn.commit()
+        return "skipped"
+    prepared = _fetch_and_extract(source, item, existing, started)
+    if embedder is not None:
+        return commit_prepared(conn, embedder, prepared, full)
+    with Embedder() as one_off:
+        return commit_prepared(conn, one_off, prepared, full)
 
 
 def _keep_previous(conn, item: SourceItem, started: datetime) -> None:
@@ -145,27 +201,86 @@ def _keep_previous(conn, item: SourceItem, started: datetime) -> None:
         log.info("keeping previously indexed version of %s", item.source_id)
 
 
+# Unchanged documents are not touched one by one: their (id, uri) pairs are buffered as plain
+# Python data and written with a single UPDATE + COMMIT per batch, and once more before pruning.
+_TOUCH_FLUSH_SIZE = 100
+
+
 def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
     stats: Counter = Counter()
     started = datetime.now(UTC)
     source = _make_source(name)  # may raise (missing credentials): no run row is recorded then
     run_id = db.start_run(conn, name)
     error: str | None = None
+    workers = max(1, settings.ingest_workers)
+    # Fetch + extract run in worker threads; everything that touches `conn` (lookups, writes,
+    # commit / rollback) stays on this thread - psycopg connections are not thread-safe.
+    pool = (
+        ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ingest")
+        if workers > 1
+        else None
+    )
+    embedder = Embedder()
+    touches: list[tuple[int, str | None]] = []
+    pending: deque[Future] = deque()
+
+    def flush_touches() -> None:
+        if touches:
+            db.touch_documents(conn, touches, started)
+            conn.commit()
+            touches.clear()
+
+    def work(
+        item: SourceItem, existing: db.DocRecord | None
+    ) -> tuple[SourceItem, Prepared | None, BaseException | None]:
+        try:
+            return item, _fetch_and_extract(source, item, existing, started), None
+        except Exception as e:  # settled on the main thread, which owns the connection
+            return item, None, e
+
+    def failed(item: SourceItem, exc: BaseException) -> None:
+        conn.rollback()
+        stats["failed"] += 1
+        if isinstance(exc, ExtractionError):
+            log.warning("extract failed %s: %s", item.source_id, exc)
+        else:
+            log.error("failed %s", item.source_id, exc_info=exc)
+        _keep_previous(conn, item, started)
+
+    def settle(item: SourceItem, prepared: Prepared | None, exc: BaseException | None) -> None:
+        if exc is None:
+            try:
+                stats[commit_prepared(conn, embedder, prepared, full)] += 1
+                return
+            except Exception as e:
+                exc = e
+        failed(item, exc)
+
     try:
         for item in source.list():
             stats["seen"] += 1
             try:
-                stats[index_item(conn, source, item, started, full)] += 1
-            except ExtractionError as e:
-                conn.rollback()
-                stats["failed"] += 1
-                log.warning("extract failed %s: %s", item.source_id, e)
-                _keep_previous(conn, item, started)
-            except Exception:
-                conn.rollback()
-                stats["failed"] += 1
-                log.exception("failed %s", item.source_id)
-                _keep_previous(conn, item, started)
+                existing = db.get_document(conn, item.source, item.source_id)
+            except Exception as e:
+                failed(item, e)
+                continue
+            if _is_unchanged(existing, item, full):
+                touches.append((existing.id, item.uri))
+                if len(touches) >= _TOUCH_FLUSH_SIZE:
+                    flush_touches()
+                stats["skipped"] += 1
+                continue
+            if pool is None:
+                settle(*work(item, existing))
+                continue
+            # Results are settled in submission order so DB writes (and the sha-based dedupe
+            # decisions) keep the listing order; the bounded window caps extracted text in memory.
+            pending.append(pool.submit(work, item, existing))
+            if len(pending) >= 2 * workers:
+                settle(*pending.popleft().result())
+        while pending:
+            settle(*pending.popleft().result())
+        flush_touches()
         if prune:
             stats["pruned"] = db.prune_unseen(conn, name, started)
             conn.commit()
@@ -174,6 +289,9 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
         error = f"{type(e).__name__}: {e}"
         log.exception("run aborted")
     finally:
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
+        embedder.close()
         source.close()
         db.finish_run(conn, run_id, dict(stats), error)
     return stats

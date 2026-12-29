@@ -46,6 +46,13 @@ downloaded at build or run time (`HF_HUB_OFFLINE=1` is set in the image as a gua
    A document whose re-index failed is marked as seen first, so its previous version survives.
    Every run is recorded in `ingest_runs`.
 
+Steps 3–5 run in `RAGINIS_INGEST_WORKERS` threads so downloads and Docling/pdfium work overlap
+each other and the embedding waits; steps 2 and 6–8 (everything that touches the single psycopg
+connection) stay on the main thread, which settles documents in listing order — so the
+de-duplication decisions are the same as in a sequential run. Step 7 keeps one HTTP client per
+run and posts the batches of a document `RAGINIS_EMBED_CONCURRENCY` at a time. Skipped
+documents (step 2) are marked as seen with one batched `UPDATE` instead of one commit each.
+
 ### Query pipeline (`raginis/server.py`, `raginis/retrieval.py`)
 
 1. Open WebUI calls `POST /v1/chat/completions` with model `raginis`.

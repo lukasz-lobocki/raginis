@@ -33,7 +33,8 @@ class Source(Protocol):
     def list(self) -> Iterator[SourceItem]: ...
 
     def fetch(self, item: SourceItem) -> bytes:
-        """Raw bytes of the document named `item.name`, to be run through the extractor."""
+        """Raw bytes of the document named `item.name`, to be run through the extractor.
+        Ingestion calls this from several threads at once; it must be thread-safe."""
         ...
 
     def close(self) -> None: ...
