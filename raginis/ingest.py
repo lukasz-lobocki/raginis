@@ -42,6 +42,45 @@ SOURCES: dict[str, type[Source]] = {
 assert set(SOURCES) == set(SOURCE_NAMES)
 
 
+class Progress:
+    """Reports per-document progress against the known total.
+
+    On a terminal a tqdm bar is drawn on stderr; otherwise one log line per document
+    (`[42/312 13%] indexed /path/file.pdf`) so progress also shows up in log files."""
+
+    def __init__(self, total: int) -> None:
+        self.total = total
+        self.done = 0
+        self._bar = None
+        if sys.stderr.isatty():
+            try:
+                from tqdm import tqdm
+
+                self._bar = tqdm(total=total, unit="doc", file=sys.stderr)
+            except ImportError:
+                pass
+
+    def report(self, outcome: str, label: str, level: int = logging.INFO) -> None:
+        self.done += 1
+        pct = 100 * self.done // self.total if self.total else 100
+        if self._bar is not None:
+            self._bar.set_postfix_str(f"{pct}% {outcome}", refresh=False)
+            self._bar.update()
+        else:
+            log.log(level, "[%d/%d %3d%%] %s %s", self.done, self.total, pct, outcome, label)
+
+    def close(self) -> None:
+        if self._bar is not None:
+            self._bar.close()
+
+
+def _progress(
+    progress: Progress | None, outcome: str, item: SourceItem, level: int = logging.INFO
+) -> None:
+    if progress is not None:
+        progress.report(outcome, item.source_id, level)
+
+
 def _source_class(name: str) -> type[Source]:
     try:
         return SOURCES[name]
@@ -62,30 +101,48 @@ def refresh_uris(conn, name: str) -> Counter:
     """Rewrite stored citation links from the configured public URL. Needs no source access and
     touches neither chunks nor embeddings."""
     stats: Counter = Counter()
-    for doc in db.iter_documents(conn, name):
-        stats["seen"] += 1
-        try:
-            uri = rebuild_uri(name, doc)
-        except Exception:
-            stats["failed"] += 1
-            log.exception("cannot rebuild link for %s #%d", name, doc.id)
-            continue
-        if uri is None:
-            stats["skipped"] += 1
-            log.debug("%s #%d: no fileid stored, link left as %s", name, doc.id, doc.uri)
-            continue
-        if db.set_document_uri(conn, doc.id, uri):
-            stats["updated"] += 1
-            log.info("%s #%d %s -> %s", name, doc.id, doc.source_id, uri)
+    docs = db.iter_documents(conn, name)
+    log.info("%s: %d documents found", name, len(docs))
+    progress = Progress(len(docs))
+    try:
+        for doc in docs:
+            stats["seen"] += 1
+            try:
+                uri = rebuild_uri(name, doc)
+            except Exception:
+                stats["failed"] += 1
+                log.exception("cannot rebuild link for %s #%d", name, doc.id)
+                progress.report(f"link rebuild failed #{doc.id}", doc, level=logging.ERROR)
+                continue
+            if uri is None:
+                stats["skipped"] += 1
+                log.debug("%s #%d: no fileid stored, link left as %s", name, doc.id, doc.uri)
+                progress.report(f"no fileid, link kept #{doc.id}", doc, level=logging.DEBUG)
+                continue
+            if db.set_document_uri(conn, doc.id, uri):
+                stats["updated"] += 1
+                progress.report(f"link updated -> {uri} (#{doc.id})", doc)
+            else:
+                progress.report(f"link already current #{doc.id}", doc)
+    finally:
+        progress.close()
     conn.commit()
     return stats
 
 
-def index_item(conn, source: Source, item: SourceItem, started: datetime, full: bool) -> str:
+def index_item(
+    conn,
+    source: Source,
+    item: SourceItem,
+    started: datetime,
+    full: bool,
+    progress: Progress | None = None,
+) -> str:
     existing = db.get_document(conn, item.source, item.source_id)
     if existing and not full and existing.version == item.version and item.version:
         db.touch_document(conn, existing.id, started, item.uri)
         conn.commit()
+        _progress(progress, "unchanged", item)
         return "skipped"
 
     chunks = extract_chunks(item.name, source.fetch(item), title=item.title)
@@ -107,6 +164,7 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
         # content identical (e.g. only renamed / touched) -> keep embeddings
         db.upsert_document(conn, **record, duplicate_of=existing.duplicate_of)
         conn.commit()
+        _progress(progress, "unchanged (metadata refreshed)", item)
         return "skipped"
 
     if existing and existing.content_sha256 != sha:
@@ -123,15 +181,16 @@ def index_item(conn, source: Source, item: SourceItem, started: datetime, full: 
         db.delete_chunks(conn, doc_id)
         conn.commit()
         if dup_of is not None:
-            log.info("duplicate of #%d: %s <%s>", dup_of, item.source_id, item.uri)
+            _progress(progress, f"duplicate of #{dup_of}", item)
         else:
             log.warning("no text extracted: %s <%s>", item.source_id, item.uri)
+            _progress(progress, "no text extracted", item, level=logging.WARNING)
         return "indexed"
 
     embeddings = embed_sync(format_document(c.embed_text, item.title) for c in chunks)
     db.replace_chunks(conn, doc_id, [(c.ord, c.heading, c.text) for c in chunks], embeddings)
     conn.commit()
-    log.info("indexed %s (%d chunks) <%s>", item.source_id, len(chunks), item.uri)
+    _progress(progress, f"indexed ({len(chunks)} chunks)", item)
     return "indexed"
 
 
@@ -151,20 +210,26 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
     source = _make_source(name)  # may raise (missing credentials): no run row is recorded then
     run_id = db.start_run(conn, name)
     error: str | None = None
+    progress: Progress | None = None
     try:
-        for item in source.list():
+        # Materialise the listing first so progress can be reported against the total.
+        items = list(source.list())
+        log.info("%s: %d documents found", name, len(items))
+        progress = Progress(len(items))
+        for item in items:
             stats["seen"] += 1
             try:
-                stats[index_item(conn, source, item, started, full)] += 1
+                stats[index_item(conn, source, item, started, full, progress)] += 1
             except ExtractionError as e:
                 conn.rollback()
                 stats["failed"] += 1
-                log.warning("extract failed %s: %s", item.source_id, e)
+                progress.report(f"extract failed: {e}", item, level=logging.WARNING)
                 _keep_previous(conn, item, started)
             except Exception:
                 conn.rollback()
                 stats["failed"] += 1
                 log.exception("failed %s", item.source_id)
+                progress.report("failed (see traceback above)", item.source_id, level=logging.ERROR)
                 _keep_previous(conn, item, started)
         if prune:
             stats["pruned"] = db.prune_unseen(conn, name, started)
@@ -174,9 +239,22 @@ def run_source(conn, name: str, full: bool, prune: bool) -> Counter:
         error = f"{type(e).__name__}: {e}"
         log.exception("run aborted")
     finally:
+        if progress is not None:
+            progress.close()
         source.close()
         db.finish_run(conn, run_id, dict(stats), error)
     return stats
+
+
+def _configure_logging(level: str) -> None:
+    logging.basicConfig(
+        level=level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    # Docling logs per-document INFO chatter ("Going to convert document batch...",
+    # "Finished converting document X in Y sec") that duplicates what raginis reports;
+    # its warnings (e.g. undecodable .msg parts) stay useful.
+    for noisy in ("httpx", "docling"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -192,10 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--log-level", default=settings.log_level)
     args = p.parse_args(argv)
-    logging.basicConfig(
-        level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    _configure_logging(args.log_level)
     if args.refresh_uris and (args.full or args.no_prune):
         log.warning("--refresh-uris only rewrites links; --full / --no-prune are ignored")
 
